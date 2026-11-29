@@ -17,8 +17,9 @@ const close = (actual, expected, eps = 1e-12, label = '') =>
 test('engine is exported for browser and Node from the same file', () => {
   assert.equal(Harmony.PRECISION, 'float32');
   assert.equal(typeof Engine.sample, 'function');
-  assert.equal(Presets.list.length, 14);
+  assert.equal(Presets.list.length, 15);
   assert.equal(Presets.list[12].name.startsWith('Four-Bit Orbit'), true);
+  assert.equal(Presets.list[14].name.startsWith('Supergolden_Oscillation'), true);
 });
 
 test('float32 π is 0x40490FDB and sentinels have exact bit patterns', () => {

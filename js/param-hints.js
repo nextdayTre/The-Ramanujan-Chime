@@ -39,6 +39,8 @@
       syzygyDetail: $('syzygyBadge') ? ($('syzygyBadge').dataset.hintDetail || '') : '',
       sentinelDetail: $('sentinelOctOut') ? ($('sentinelOctOut').dataset.hintDetail || '') : '',
       sentinelAuto: !!($('btnSentinelAuto') && $('btnSentinelAuto').classList.contains('active')),
+      floorTimeDetail: $('floorTimeOut') ? ($('floorTimeOut').dataset.hintDetail || '') : '',
+      xiLock: !!($('btnXiLock') && $('btnXiLock').classList.contains('active')),
       clefMDetail: $('clefMOut') ? ($('clefMOut').dataset.hintDetail || '') : '',
       lcsDetail: $('lcsReadout') ? ($('lcsReadout').dataset.hintDetail || '') : '',
       lcsActive: !!($('btnLcsReduce') && $('btnLcsReduce').classList.contains('active')),
@@ -167,6 +169,26 @@
         return ctx.sentinelAuto
           ? { text: 'Active · quantized 2^±1 clef jumps', tone: 'active' }
           : { text: 'Off · manual σ stepping', tone: 'info' };
+      }
+    },
+    floorTime: {
+      title: 'Floor Time-Zoom (T) · State-Space Granularity',
+      accent: 'cyan',
+      desc: 'Logarithmic/dyadic observer time aperture T (2^−64s ↔ 2^+24s). Scales dynamical state Ξ = 2^σ·T (4-Bit Orbit, fluid, mesh) and subdivides the 3D Floor metric without dragging cavity geometry.',
+      check: function (ctx) {
+        return ctx.floorTimeDetail
+          ? { text: ctx.floorTimeDetail, tone: ctx.floorTimeDetail.indexOf('LOCK') >= 0 ? 'lock' : 'active' }
+          : null;
+      }
+    },
+    xi_lock: {
+      title: 'Observer Lock (Ξ = 2^σ·T = 1)',
+      accent: 'emerald',
+      desc: 'Locks Floor Time-Zoom to the exact inverse of Sentinel σ (σ + log₂T = 0) so even a +32 or +64 octave pressurized cavity orbits smoothly at 1.00× while preserving Sentinel radiance Φ.',
+      check: function (ctx) {
+        return ctx.xiLock
+          ? { text: 'LOCKED · σ + log₂T = 0 (Ξ = 1.00×)', tone: 'lock' }
+          : { text: 'Off · free T & σ state-space scaling', tone: 'info' };
       }
     },
     clefM: {

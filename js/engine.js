@@ -1433,6 +1433,141 @@
     };
   }
 
+  // ---- Stage 5H (§5.11): State-Space Coupling Ξ = 2^σ · T, Observer Lock (σ + log₂T = 0)
+  //      & Sentinel Radiance / Propagation Potential Φ_rad ----
+  // Keeps cavity / fluid / mesh / Order-N geometry invariant while scaling dynamical state
+  // across 64 Sentinel octaves (σ) and logarithmic/dyadic Floor Time-Zoom (T).
+  function fmtStateSpaceTime(absLog2Sec) {
+    if (!isFinite(absLog2Sec)) return '2.00s';
+    if (absLog2Sec >= -29 && absLog2Sec <= 10) {
+      var sec = Math.pow(2, absLog2Sec);
+      if (sec >= 1.0) return sec.toFixed(sec >= 10 ? 1 : 2) + 's';
+      if (sec >= 0.001) {
+        var ms = sec * 1000;
+        return (ms >= 10 ? Math.round(ms) : ms.toFixed(1)) + 'ms';
+      }
+      if (sec >= 1e-6) {
+        var us = sec * 1e6;
+        return (us >= 10 ? Math.round(us) : us.toFixed(1)) + 'µs';
+      }
+      var ns = sec * 1e9;
+      return (ns >= 10 ? Math.round(ns) : ns.toFixed(1)) + 'ns';
+    }
+    var r = Math.round(absLog2Sec);
+    return '2^' + (r >= 0 ? ('+' + r) : ('−' + Math.abs(r))) + 's';
+  }
+
+  function stateSpaceScale(state, opts) {
+    state = state || {};
+    opts = opts || {};
+    var sigma = clamp(Math.round(Number(state.sentinelOctave || 0)), -24, 64);
+    var timeOct = clamp(Math.round(Number(state.floorTimeOct || 0)), -64, 24);
+    var refSec = floorZoomSec(0.7295); // exact default 2.00s (1 Bar @ 120 BPM) => 1.0x baseline
+    var fineSec = (state.floorZoomLog != null && isFinite(state.floorZoomLog))
+      ? floorZoomSec(state.floorZoomLog)
+      : refSec;
+    var log2Fine = Math.abs(fineSec - refSec) < 1e-4 ? 0 : (Math.log(fineSec / refSec) / Math.LN2);
+    var log2T = timeOct + log2Fine;
+    var absLog2Sec = timeOct + (Math.log(fineSec) / Math.LN2);
+    var log2Xi = sigma + log2T;
+
+    var xi = (log2Xi >= -1000 && log2Xi <= 1000)
+      ? Math.pow(2, log2Xi)
+      : (log2Xi > 0 ? Infinity : 0);
+
+    var horizonLog2 = opts.horizonLog2 != null ? Number(opts.horizonLog2) : 4.0; // 16x frame-Nyquist threshold
+    var floorZoomActive = (timeOct !== 0) || (Math.abs(log2Fine) > 0.025);
+    var isIdle = (sigma === 0) && !floorZoomActive;
+    var isObserverLocked = Math.abs(log2Xi) <= 0.08;
+
+    var regime = 'locked';
+    if (!isObserverLocked) {
+      if (log2Xi < -0.08) regime = 'micro';
+      else if (log2Xi <= horizonLog2) regime = 'meso';
+      else regime = 'horizon';
+    }
+
+    // Visual clock rate: exact 2^(sigma + log2T) inside observable range [2^-12 .. 2^horizonLog2],
+    // smoothly saturated beyond display Nyquist so orbits convey high-pressure shimmer without chaotic aliasing.
+    var clockRate;
+    if (isIdle || Math.abs(log2Xi) < 1e-6) {
+      clockRate = 1.0;
+    } else if (log2Xi <= horizonLog2) {
+      clockRate = Math.pow(2, clamp(log2Xi, -12, horizonLog2));
+    } else {
+      clockRate = Math.pow(2, horizonLog2) * (1 + 0.15 * Math.tanh((log2Xi - horizonLog2) / 8));
+    }
+
+    // Sentinel Radiance / Propagation Potential on the cavity surface & Laplace mesh:
+    // Exact 1.0 at sigma = 0, monotonic logarithmic growth across +64 octaves, smooth rarefaction below 0.
+    var R = Math.max(0.05, Number(state.r != null ? state.r : 1));
+    var rIn = clamp(Number(state.rIn != null ? state.rIn : 0), 0, R);
+    var eta = R > 0 ? (rIn / R) : 0;
+    var radiancePotential;
+    if (sigma === 0) {
+      radiancePotential = 1.0;
+    } else if (sigma > 0) {
+      radiancePotential = 1.0 + (Math.log(1 + sigma) / Math.LN2) * 0.22;
+    } else {
+      radiancePotential = Math.pow(2, Math.max(-12, sigma) * 0.18);
+    }
+    var radianceFlux = Math.fround(eta * eta * radiancePotential);
+
+    // CFL-safe PDE time-granularity scale for Eikonal Tank & Conductive Laplace Mesh:
+    // Exact 1.0 when log2Xi === 0; slows smoothly for micro-zoom inspection; safely capped above 1.
+    var pdeStepScale;
+    if (Math.abs(log2Xi) < 1e-6) {
+      pdeStepScale = 1.0;
+    } else if (log2Xi < 0) {
+      pdeStepScale = clamp(Math.pow(2, log2Xi * 0.5), 0.16, 1.0);
+    } else {
+      pdeStepScale = clamp(1.0 + 0.12 * Math.min(log2Xi, 6), 1.0, 1.72);
+    }
+
+    // RX 11-style smooth fractal ruler subdivision on the 3D Floor plane (zero geometry drag on cavity)
+    var gridFrac = frac(-log2T);
+    var gridMajorStep = 0.5 * Math.pow(2, gridFrac);
+    var gridMinorAlpha = 0.04 + 0.22 * gridFrac;
+
+    var timeLabel = fmtStateSpaceTime(absLog2Sec);
+    var xiLabel;
+    if (isObserverLocked && !isIdle) {
+      xiLabel = '1.00× ★';
+    } else if (Math.abs(log2Xi) <= 8) {
+      xiLabel = (xi >= 10 ? xi.toFixed(1) : (xi >= 1 ? xi.toFixed(2) : (xi >= 0.01 ? xi.toFixed(3) : xi.toExponential(1)))) + '×';
+    } else {
+      var lr = Math.round(log2Xi);
+      xiLabel = '2^' + (lr >= 0 ? ('+' + lr) : ('−' + Math.abs(lr)));
+    }
+
+    return {
+      sigma: sigma,
+      timeOct: timeOct,
+      fineSec: Math.fround(fineSec),
+      log2Fine: Math.fround(log2Fine),
+      log2T: Math.fround(log2T),
+      absLog2Sec: Math.fround(absLog2Sec),
+      log2Xi: Math.fround(log2Xi),
+      xi: xi,
+      clockRate: Math.fround(clockRate),
+      horizonLog2: horizonLog2,
+      beyondHorizon: regime === 'horizon',
+      regime: regime,
+      isIdle: isIdle,
+      floorZoomActive: floorZoomActive,
+      isObserverLocked: isObserverLocked,
+      xiLockActive: !!state.xiLock,
+      radiancePotential: Math.fround(radiancePotential),
+      radianceFlux: radianceFlux,
+      pdeStepScale: Math.fround(pdeStepScale),
+      gridFrac: Math.fround(gridFrac),
+      gridMajorStep: Math.fround(gridMajorStep),
+      gridMinorAlpha: Math.fround(gridMinorAlpha),
+      timeLabel: timeLabel,
+      xiLabel: xiLabel
+    };
+  }
+
   // Parallel Perspective Bus (docs/VESSEL-CALCULUS.md §5):
   // Sums K parallel modulated sends B(t) = sum w_j * O_j(P_j(t)) and exact linear delta dB/dt,
   // separating always-finite raw delta dB from sentinel-guarded normalized rate dB/B across nulls.
@@ -2230,9 +2365,11 @@
       var baseVisc = clamp(Number(cfg.viscosity != null ? cfg.viscosity : 0.028), 0, 0.35);
 
       // Unconditionally CFL-stable two-medium wave speeds (c_max = 0.48 < 1/sqrt(2) = 0.7071)
-      var cMax = 0.48;
-      var cIn2 = refractive ? (cMax * cMax) : (0.36 * 0.36);
-      var cOut = refractive ? (cMax / alpha) : 0.36;
+      // Optional speedScale in [0.18, 1.0] scales both media equally, preserving c_in / c_out === alpha!
+      var spdScale = clamp(Number(cfg.speedScale != null ? cfg.speedScale : 1.0), 0.18, 1.0);
+      var cMax = 0.48 * spdScale;
+      var cIn2 = refractive ? (cMax * cMax) : (0.36 * spdScale * 0.36 * spdScale);
+      var cOut = refractive ? (cMax / alpha) : (0.36 * spdScale);
       var cOut2 = cOut * cOut;
 
       // Optional continuous line/helix source injection along Front (z=0) or rotated Helix chord
@@ -2439,16 +2576,24 @@
       ? Number(opts.helixAngle)
       : (state.helicalTurbine ? (TAU * frac(Number(playT || 0))) : 0);
 
+    var ssTank = stateSpaceScale(state);
+    var effDriveGain = clamp(driveGain * ssTank.radiancePotential, 0, 0.48);
+    var tankSpeedScale = ssTank.pdeStepScale < 1.0 ? clamp(ssTank.pdeStepScale, 0.18, 1.0) : 1.0;
+    var tankSubsteps = ssTank.pdeStepScale > 1.35 ? 2 : 1;
+
     if (tank && opts.step !== false) {
-      tank.step({
-        eta: eta,
-        refractive: refractive,
-        boundary: boundary,
-        viscosity: viscosity,
-        driveLine: driveLine,
-        driveGain: driveGain,
-        helixAngle: helixAngle
-      });
+      for (var ts = 0; ts < tankSubsteps; ts++) {
+        tank.step({
+          eta: eta,
+          refractive: refractive,
+          boundary: boundary,
+          viscosity: viscosity,
+          driveLine: driveLine,
+          driveGain: effDriveGain,
+          helixAngle: helixAngle,
+          speedScale: tankSpeedScale
+        });
+      }
     }
 
     var gridN = tank ? tank.size : 48;
@@ -2563,7 +2708,9 @@
       tankGrid: uField,
       tankVelGrid: vField,
       tankMask: tank ? tank.getMask() : null,
-      tankRho: tank ? tank.getRho() : null
+      tankRho: tank ? tank.getRho() : null,
+      stateSpace: ssTank,
+      radiancePotential: ssTank.radiancePotential
     };
   }
 
@@ -3063,6 +3210,10 @@
 
     var spec = opts.spectrum || sphericalHarmonicSpectrum(state, { maxL: 4, samples: 128 });
     var transfer = shellMultipoleTransfer(spec.coeffs, eta, sigma);
+    var ssMesh = stateSpaceScale(state);
+    var effCoupling = clamp(coupling * ssMesh.radiancePotential, 0.02, 0.18);
+    var effSpeed = clamp(0.35 * ssMesh.pdeStepScale, 0.06, 0.42);
+    var effDiff = clamp(0.075 * ssMesh.pdeStepScale, 0.008, 0.12);
 
     if (graph) {
       graph.setInnerFromSH(transfer.inner);
@@ -3072,9 +3223,9 @@
           boundary: boundary,
           eta: eta,
           viscosity: viscosity,
-          coupling: coupling,
-          speed: 0.35,
-          diffusion: 0.075
+          coupling: effCoupling,
+          speed: effSpeed,
+          diffusion: effDiff
         });
       }
     }
@@ -3091,7 +3242,1791 @@
       metrics: metrics,
       dominantBand: spec.dominantBand,
       quadrayPct: Math.round((spec.quadrayAlignment || 0) * 100),
-      transmissionPct: Math.round((transfer.transmissionRatio || 0) * 100)
+      transmissionPct: Math.round((transfer.transmissionRatio || 0) * 100),
+      radiancePotential: ssMesh.radiancePotential,
+      radianceFlux: ssMesh.radianceFlux,
+      stateSpace: ssMesh
+    };
+  }
+
+  // ---- Stage 5D (§5.8): Wormhole Windchime Throats, Archimedes' Napkin-Ring Seed,
+  //      BitWave W(N)->W(N/2) Sawtooth Compaction & Multi-Throat Graph Laplacian ----
+
+  // Constant-volume hyperbola for a sphere of radius R bored by cylindrical throat r0:
+  //   V_throat = (4/3)*pi*(R^2 - r0^2)^(3/2) = (4/3)*pi*H^3  =>  Lock V === Lock Pipe Half-Height H!
+  //   R(r0) = sqrt(H^2 + r0^2)  (exact Ellis-Bronnikov wormhole throat flare hyperbola)
+  function solveThroatLockVR(r0, lockedH) {
+    var rad = Math.max(0, Number(r0 || 0));
+    var h0 = Math.max(0.05, Number(lockedH != null ? lockedH : 0.70710678));
+    return Math.sqrt(h0 * h0 + rad * rad);
+  }
+
+  // §5.8 Archimedes' Napkin-Ring / Wormhole Chime-Pipe Derivative Ladder
+  // Seed: V_throat(R, r0) = (4/3)*pi*(R^2 - r0^2)^(3/2) = (4/3)*pi*H^3 = (4/3)*pi*R^3*(1 - eta^2)^(3/2)
+  // Key invariants:
+  //   - dV/dR = +4*pi*R*H = +A_zone (outer spherical zone area)
+  //   - dV/dr0 = -4*pi*r0*H = -A_pipe (inner cylindrical throat wall area)
+  //   - Lock-V Jacobian: dR/dr0|_V = r0/R = eta (dipole l=1, matching sliceCalculus2D)
+  //   - Exact -3 dB half-power peak at eta = 1/sqrt(2): d^2V/dr0^2 === 0, A_pipe = 2*pi*R^2 (50% of 4*pi*R^2),
+  //     and pipe aspect ratio H/r0 === 1.000 (1:1 square chime cylinder)!
+  function throatCalculus(state, opts) {
+    state = state || {};
+    opts = opts || {};
+    var R = Math.max(0, Number(state.r != null ? state.r : 1));
+    var r0 = Math.max(0, Number(state.rIn != null ? state.rIn : (state.r0 != null ? state.r0 : 0.5)));
+    var dR = Number(opts.dR || 0);
+    var dr0 = Number(opts.dr0 != null ? opts.dr0 : (opts.dr || 0));
+    var dTheta = Number(opts.dTheta || 0);
+    var eps = opts.epsBoundary != null ? opts.epsBoundary : 1e-6;
+
+    var eta = R > eps ? (r0 / R) : 0;
+    var eta2 = eta * eta;
+    var diffSq = R * R - r0 * r0;
+    var inverted = r0 > R + eps;
+    var H = diffSq > 0 ? Math.sqrt(diffSq) : 0;
+    var height = 2 * H;
+    var V = inverted
+      ? (-UNIT_SPHERE_V0 * Math.pow(-diffSq, 1.5))
+      : (UNIT_SPHERE_V0 * H * H * H);
+
+    var aZone = 4 * PI * R * H;
+    var aPipe = 4 * PI * r0 * H;
+    var aSphere = 4 * PI * R * R;
+    var areaParityRatio = (R > eps && !inverted) ? (aPipe / aSphere) : 0;
+    var areaParityDb = areaParityRatio > 1e-12 ? (10 * Math.log10(areaParityRatio)) : -Infinity;
+    var pipeAspect = (r0 > eps && !inverted) ? (H / r0) : Infinity;
+
+    var d1R = inverted ? 0 : aZone;
+    var d1r0 = inverted ? 0 : -aPipe;
+
+    var d2R = H > eps ? (4 * PI * (2 * R * R - r0 * r0) / H) : Infinity;
+    var d2r0 = H > eps ? (4 * PI * (2 * r0 * r0 - R * R) / H) : Infinity;
+    var d2Mixed = H > eps ? (-4 * PI * R * r0 / H) : -Infinity;
+
+    var dV = d1R * dR + d1r0 * dr0;
+    var dEta = R > eps ? ((dr0 - eta * dR) / R) : 0;
+    var scaleRate = R > eps ? (3 * (dR / R)) : 0;
+    var isHalfPowerPeak = !inverted && Math.abs(eta - Math.SQRT1_2) <= 0.008;
+
+    var boundaryState = (R <= eps) ? 'degenerate_R0'
+      : (inverted ? 'inverted_polarity'
+        : (eta <= eps ? 'solid_ball'
+          : (H <= eps * Math.max(1, R) ? 'pinched_sentinel'
+            : (isHalfPowerPeak ? 'half_power_peak' : 'normal'))));
+
+    var sensitivity, shapeRate, dVOverV, sentinelHex = null;
+    if (boundaryState === 'solid_ball') {
+      sensitivity = 0;
+      shapeRate = 0;
+      dVOverV = scaleRate;
+    } else if (boundaryState === 'pinched_sentinel' || Math.abs(V) <= 1e-12) {
+      sensitivity = Infinity;
+      shapeRate = dEta === 0 ? 0 : (dEta > 0 ? -Infinity : Infinity);
+      dVOverV = dV === 0 ? 0 : (dV > 0 ? Infinity : -Infinity);
+      sentinelHex = Number.isFinite(dVOverV) ? null : bitInspect(dVOverV).hex;
+    } else {
+      sensitivity = (3 * eta) / (1 - eta2);
+      shapeRate = -sensitivity * dEta;
+      dVOverV = scaleRate + shapeRate;
+    }
+
+    // Longitudinal pipe standing-wave modes k_q = q * pi / (2H)
+    var pipeModes = [];
+    for (var q = 1; q <= 4; q++) {
+      pipeModes.push(H > eps ? Math.fround((q * PI) / height) : Infinity);
+    }
+
+    // Hypergeometric Lock-V series R(eta) = H * (1 - eta^2)^(-1/2) = H * 1F0(1/2; ; eta^2)
+    var hypTerms = [];
+    var term = 1.0, sum = 0;
+    var maxK = clamp(Math.round(opts.hyperTerms || 6), 1, 10);
+    for (var k = 0; k <= maxK; k++) {
+      if (k > 0) term *= ((0.5 + (k - 1)) / k) * eta2;
+      sum += term;
+      var approxR = H * sum;
+      hypTerms.push({
+        k: k,
+        approxR: approxR,
+        relError: R > eps ? Math.abs(approxR - R) / R : 0
+      });
+    }
+
+    return {
+      R: R,
+      r0: r0,
+      H: H,
+      height: height,
+      eta: eta,
+      V: V,
+      V0Ratio: V / UNIT_SPHERE_V0,
+      boundaryState: boundaryState,
+      invertedPolarity: inverted,
+      isHalfPowerPeak: isHalfPowerPeak,
+      areaZone: aZone,
+      areaPipe: aPipe,
+      areaSphere: aSphere,
+      areaParityRatio: areaParityRatio,
+      areaParityDb: areaParityDb,
+      pipeAspect: pipeAspect,
+      pipeModes: pipeModes,
+      d1: {
+        dR: d1R,
+        dr0: d1r0,
+        jacobian: eta
+      },
+      d2: {
+        dR2: d2R,
+        dr02: d2r0,
+        dRdr0: d2Mixed
+      },
+      dynamics: {
+        dV: dV,
+        dEta: dEta,
+        scaleRate: scaleRate,
+        sensitivity: sensitivity,
+        shapeRate: shapeRate,
+        dVOverV: dVOverV,
+        dVOverVSentinel: sentinelHex,
+        isLockedV: Math.abs(dV) <= 1e-9,
+        complexFreq: { re: dVOverV, im: dTheta }
+      },
+      hypergeometric: hypTerms
+    };
+  }
+
+  // §5.8 BitWave Sine Preset Compaction R = W(N) -> R = W(N/2) & +X (0001) Camera PoV Sawtooth Duality
+  // Taking a full N-nibble BitWave Sine (default N=32, 128-bit) and keeping the 0001-facing front
+  // hemisphere (cos(theta) >= 0: first quarter [0..N/4) + last quarter [3N/4..N)) compacts W(N)->W(N/2)
+  // into exact hex '89ACDEEF00112356' — rising 0x8->0xF, plunging vertically 1111->0000 through infinity
+  // at the center seam, and rising 0x0->0x8 — identical to the 4-Bit Orbit + Sawtooth Wrap viewed from +X (0001)!
+  function bitwaveCompactSaw(opts) {
+    opts = opts || {};
+    var fullNibblesCount = clamp(Math.round(opts.fullNibbles || 32), 8, 64);
+    fullNibblesCount = Math.max(8, fullNibblesCount - (fullNibblesCount % 4));
+    var bins = clamp(Math.round(opts.bins || 128), 32, 512);
+
+    var fullNibbles;
+    var fullHex = '';
+    if (opts.hex) {
+      var p = parseHexNibbles(opts.hex);
+      fullNibbles = p.nibbles;
+      fullHex = p.hex;
+      fullNibblesCount = fullNibbles.length;
+    } else {
+      fullNibbles = new Uint8Array(fullNibblesCount);
+      for (var i = 0; i < fullNibblesCount; i++) {
+        var val = Math.round(7.5 * (1 + Math.sin((TAU * i) / fullNibblesCount)));
+        var nib = clamp(val, 0, 15);
+        fullNibbles[i] = nib;
+        fullHex += nib.toString(16).toUpperCase();
+      }
+    }
+
+    var qLen = Math.max(2, Math.floor(fullNibblesCount / 4));
+    var compactLen = qLen * 2;
+    var compactNibbles = new Uint8Array(compactLen);
+    var compactHex = '';
+    for (var j = 0; j < qLen; j++) {
+      var nLeft = fullNibbles[j];
+      var nRight = fullNibbles[fullNibblesCount - qLen + j];
+      compactNibbles[j] = nLeft;
+      compactNibbles[qLen + j] = nRight;
+    }
+    for (var c = 0; c < compactLen; c++) {
+      compactHex += compactNibbles[c].toString(16).toUpperCase();
+    }
+
+    var fullWave = sampleCyclicMonotoneNibbles(fullNibbles, bins);
+    var compactWave = sampleCyclicMonotoneNibbles(compactNibbles, bins);
+
+    // Ideal bipolar wrapped sawtooth & +X (0001) front-hemisphere Bow PoV projection aligned to the
+    // exact discrete F->0 midpoint cliff u_cliff = (qLen - 0.5) / compactLen (matches BitWave ∞ cursor!).
+    var cliffU = (qLen - 0.5) / compactLen;
+    var idealSaw = new Float32Array(bins);
+    var povBowSaw = new Float32Array(bins);
+    var dotSaw = 0, dotPov = 0, normC = 0, normS = 0, normP = 0;
+    for (var b = 0; b < bins; b++) {
+      var u = b / bins; // [0, 1)
+      var sawVal, povVal;
+      if (u < cliffU) {
+        var sPos = u / cliffU;
+        sawVal = sPos;
+        povVal = Math.sin(0.5 * PI * sPos); // 0° -> +90° (+X 0001 upper front quadrant)
+      } else {
+        var sNeg = (u - cliffU) / (1 - cliffU);
+        sawVal = sNeg - 1;
+        povVal = -Math.cos(0.5 * PI * sNeg); // -90° -> 0° (+X 0001 lower front quadrant)
+      }
+      idealSaw[b] = Math.fround(sawVal);
+      povBowSaw[b] = Math.fround(povVal);
+      dotSaw += compactWave[b] * sawVal;
+      dotPov += compactWave[b] * povVal;
+      normC += compactWave[b] * compactWave[b];
+      normS += sawVal * sawVal;
+      normP += povVal * povVal;
+    }
+    var sawCorrelation = (normC > 1e-9 && normS > 1e-9) ? (dotSaw / Math.sqrt(normC * normS)) : 0;
+    var povCorrelation = (normC > 1e-9 && normP > 1e-9) ? (dotPov / Math.sqrt(normC * normP)) : 0;
+
+    return {
+      fullBits: fullNibblesCount * 4,
+      compactBits: compactLen * 4,
+      fullNibbles: fullNibbles,
+      fullHex: fullHex,
+      compactNibbles: compactNibbles,
+      compactHex: compactHex,
+      cliffU: Math.fround(cliffU),
+      cliffLeftNibble: compactNibbles[qLen - 1],
+      cliffRightNibble: compactNibbles[qLen],
+      cliffDrop: compactNibbles[qLen - 1] - compactNibbles[qLen],
+      bins: bins,
+      fullWave: fullWave,
+      compactWave: compactWave,
+      idealSaw: idealSaw,
+      povBowSaw: povBowSaw,
+      sawCorrelation: Math.fround(sawCorrelation),
+      povCorrelation: Math.fround(povCorrelation)
+    };
+  }
+
+  // §5.8 Multi-Throat Wormhole Windchime Conductive Graph Laplacian (Genus g = M - 1)
+  // Connects two circular conductive sheets (Top +H, Bottom -H) via M discrete resonant throat pipes
+  // (M = 6 Hexagonal Windchime, 4 Quadray, 2 Antipodal 1000<->0001, or 1 Axial Napkin-Ring Bore).
+  // Strictly symmetric weighted Laplacian (L = D - A, L*1 = 0, Gershgorin degree <= 6.0 => CFL-stable)
+  // satisfying Discrete Gauss's Law at every throat mouth with alternating +/- flux balance!
+  function createWormholeWindchimeGraph(opts) {
+    opts = opts || {};
+    var throatCount = clamp(Math.round(opts.throats != null ? opts.throats : 6), 1, 8);
+    if (throatCount === 3 || throatCount === 5 || throatCount === 7) throatCount = 6;
+    var rings = 4;
+    var sectors = 24;
+    var pipeSegs = clamp(Math.round(opts.pipeSegs != null ? opts.pipeSegs : 6), 3, 12);
+    var ringRadii = [0.28, 0.56, 0.80, 1.0];
+    var mouthRingIdx = 1; // r = 0.56: interior ring surrounded cleanly by sheet edges for Gauss loops
+
+    var sheetVerts = 1 + rings * sectors; // 97 vertices per sheet
+    var topOffset = 0;
+    var botOffset = sheetVerts;
+    var pipeOffset = sheetVerts * 2;
+    var V = sheetVerts * 2 + throatCount * pipeSegs;
+
+    // Normalized 3D layout metadata: x, z in [-1, 1], yNorm in [-1, +1] (+1 top sheet, -1 bottom sheet)
+    var posX = new Float32Array(V);
+    var posZ = new Float32Array(V);
+    var posY = new Float32Array(V);
+    var nodeKind = new Uint8Array(V); // 0 = top sheet, 1 = bottom sheet, 2 = throat pipe
+
+    function sheetIdx(isBot, rIdx, sIdx) {
+      var base = isBot ? botOffset : topOffset;
+      if (rIdx < 0) return base; // center vertex
+      var s = ((sIdx % sectors) + sectors) % sectors;
+      return base + 1 + rIdx * sectors + s;
+    }
+
+    for (var side = 0; side < 2; side++) {
+      var yS = side === 0 ? 1 : -1;
+      var cIdx = sheetIdx(side === 1, -1, 0);
+      posX[cIdx] = 0; posZ[cIdx] = 0; posY[cIdx] = yS; nodeKind[cIdx] = side;
+      for (var r = 0; r < rings; r++) {
+        var rad = ringRadii[r];
+        for (var s = 0; s < sectors; s++) {
+          var ang = (TAU * s) / sectors;
+          var idx = sheetIdx(side === 1, r, s);
+          posX[idx] = Math.cos(ang) * rad;
+          posZ[idx] = Math.sin(ang) * rad;
+          posY[idx] = yS;
+          nodeKind[idx] = side;
+        }
+      }
+    }
+
+    var edgeA = [];
+    var edgeB = [];
+    var edgeW = [];
+    var edgeKind = []; // 0 = top sheet, 1 = bottom sheet, 2 = throat pipe
+    var adj = new Array(V);
+    for (var ai = 0; ai < V; ai++) adj[ai] = [];
+
+    function addEdge(a, b, w, kind) {
+      edgeA.push(a);
+      edgeB.push(b);
+      edgeW.push(w);
+      edgeKind.push(kind);
+      adj[a].push({ to: b, w: w, kind: kind });
+      adj[b].push({ to: a, w: w, kind: kind });
+    }
+
+    // Build both circular conductive sheet graphs.
+    // Center spokes use weight 6/sectors = 0.25 so weighted degree at center is 6.0 (strict Gershgorin bound <= 12).
+    var centerSpokeW = 6 / sectors;
+    for (var sh = 0; sh < 2; sh++) {
+      var isB = sh === 1;
+      var centerV = sheetIdx(isB, -1, 0);
+      for (var s0 = 0; s0 < sectors; s0++) {
+        addEdge(centerV, sheetIdx(isB, 0, s0), centerSpokeW, sh);
+      }
+      for (var rr = 0; rr < rings; rr++) {
+        for (var ss = 0; ss < sectors; ss++) {
+          var cur = sheetIdx(isB, rr, ss);
+          var nxt = sheetIdx(isB, rr, ss + 1);
+          addEdge(cur, nxt, 0.85, sh);
+          if (rr < rings - 1) {
+            addEdge(cur, sheetIdx(isB, rr + 1, ss), 0.90, sh);
+          }
+        }
+      }
+    }
+
+    // Splice M resonant wormhole throat pipes connecting top mouths <-> bottom mouths
+    var throats = [];
+    var basePipeW = 1.15;
+    for (var k = 0; k < throatCount; k++) {
+      var topMouth, botMouth, mx, mz, angT;
+      if (throatCount === 1) {
+        topMouth = sheetIdx(false, -1, 0);
+        botMouth = sheetIdx(true, -1, 0);
+        mx = 0; mz = 0; angT = 0;
+      } else {
+        var sec = Math.round((k * sectors) / throatCount) % sectors;
+        topMouth = sheetIdx(false, mouthRingIdx, sec);
+        botMouth = sheetIdx(true, mouthRingIdx, sec);
+        mx = posX[topMouth];
+        mz = posZ[topMouth];
+        angT = (TAU * sec) / sectors;
+      }
+      var polarity = (k % 2 === 0) ? 1 : -1;
+      var pipeNodes = [];
+      var prev = topMouth;
+      for (var p = 0; p < pipeSegs; p++) {
+        var pIdx = pipeOffset + k * pipeSegs + p;
+        var fracY = 1 - (2 * (p + 1)) / (pipeSegs + 1); // +1 .. -1 strictly interior
+        posX[pIdx] = mx;
+        posZ[pIdx] = mz;
+        posY[pIdx] = fracY;
+        nodeKind[pIdx] = 2;
+        pipeNodes.push(pIdx);
+        addEdge(prev, pIdx, basePipeW, 2);
+        prev = pIdx;
+      }
+      addEdge(prev, botMouth, basePipeW, 2);
+
+      throats.push({
+        idx: k,
+        angle: angT,
+        x: mx,
+        z: mz,
+        polarity: polarity,
+        topMouth: topMouth,
+        botMouth: botMouth,
+        pipeNodes: pipeNodes
+      });
+    }
+
+    var E = edgeA.length;
+    var edges = new Uint16Array(E * 2);
+    var edgeWeights = new Float32Array(E);
+    var edgeKinds = new Uint8Array(E);
+    for (var ei = 0; ei < E; ei++) {
+      edges[ei * 2] = edgeA[ei];
+      edges[ei * 2 + 1] = edgeB[ei];
+      edgeWeights[ei] = edgeW[ei];
+      edgeKinds[ei] = edgeKind[ei];
+    }
+
+    var u = new Float32Array(V);
+    var uPrev = new Float32Array(V);
+    var uNext = new Float32Array(V);
+    var vel = new Float32Array(V);
+    var stepCount = 0;
+
+    function reset() {
+      u.fill(0);
+      uPrev.fill(0);
+      uNext.fill(0);
+      vel.fill(0);
+      stepCount = 0;
+    }
+
+    function injectNode(idx, amp) {
+      var i = Math.round(Number(idx || 0));
+      if (i < 0 || i >= V) return;
+      var a = clamp(Number(amp != null ? amp : 1.0), -2.5, 2.5);
+      u[i] = Math.fround(clamp(u[i] + a, -3, 3));
+      uPrev[i] = Math.fround(clamp(uPrev[i] + a, -3, 3));
+    }
+
+    function pingThroat(throatIdx, amp) {
+      var k = ((Math.round(Number(throatIdx || 0)) % throatCount) + throatCount) % throatCount;
+      var th = throats[k];
+      var a = clamp(Number(amp != null ? amp : 1.25), -2.5, 2.5) * th.polarity;
+      // Inject dipole pulse along the pipe (+ at upper half, - at lower half) conserving net graph charge
+      var half = Math.floor(th.pipeNodes.length / 2);
+      for (var i = 0; i < th.pipeNodes.length; i++) {
+        var sgn = i < half ? 1 : -1;
+        var ni = th.pipeNodes[i];
+        u[ni] = Math.fround(clamp(u[ni] + sgn * a, -3, 3));
+        uPrev[ni] = Math.fround(clamp(uPrev[ni] + sgn * a * 0.85, -3, 3));
+      }
+      u[th.topMouth] = Math.fround(clamp(u[th.topMouth] + 0.65 * a, -3, 3));
+      u[th.botMouth] = Math.fround(clamp(u[th.botMouth] - 0.65 * a, -3, 3));
+    }
+
+    function pingPoint(nx, ny, nz, amp) {
+      var best = 0, bestD2 = Infinity;
+      for (var i = 0; i < V; i++) {
+        var dx = posX[i] - nx, dy = posY[i] - ny, dz = posZ[i] - nz;
+        var d2 = dx * dx + dy * dy + dz * dz;
+        if (d2 < bestD2) { bestD2 = d2; best = i; }
+      }
+      var a = clamp(Number(amp != null ? amp : 1.35), -2.5, 2.5);
+      // Smooth Gaussian splash around nearest vertex
+      for (var j = 0; j < V; j++) {
+        var jx = posX[j] - posX[best], jy = posY[j] - posY[best], jz = posZ[j] - posZ[best];
+        var jd2 = jx * jx + jy * jy + jz * jz;
+        if (jd2 < 0.22) {
+          var g = a * Math.exp(-jd2 / 0.045);
+          u[j] = Math.fround(clamp(u[j] + g, -3, 3));
+          uPrev[j] = Math.fround(clamp(uPrev[j] + g, -3, 3));
+        }
+      }
+      return best;
+    }
+
+    function step(cfg) {
+      cfg = cfg || {};
+      var mode = cfg.mode === 'diffusion' ? 'diffusion' : 'wave';
+      var boundary = cfg.boundary === 'wavefold' ? 'wavefold' : 'osmosis';
+      var visc = clamp(Number(cfg.viscosity != null ? cfg.viscosity : 0.025), 0, 0.35);
+      var pipeScale = clamp(Number(cfg.pipeConductance != null ? cfg.pipeConductance : 1.0), 0.2, 1.45);
+      var cSpeed = clamp(Number(cfg.speed != null ? cfg.speed : 0.34), 0.05, 0.40);
+      var c2 = cSpeed * cSpeed;
+      var kappa = clamp(Number(cfg.diffusion != null ? cfg.diffusion : 0.07), 0.005, 0.10);
+
+      // Optional zero-DC BitWave alternating dipole flux pump across all M throats
+      var pumpProfile = cfg.pumpProfile;
+      var pumpAmp = clamp(Number(cfg.pumpAmp || 0), 0, 0.45);
+      var playT = Number(cfg.playT || 0);
+      var phaseSpread = clamp(Number(cfg.phaseSpread != null ? cfg.phaseSpread : 1.0), 0, 1);
+
+      if (pumpProfile && pumpProfile.length >= 4 && pumpAmp > 1e-6) {
+        var pLen = pumpProfile.length;
+        for (var tk = 0; tk < throatCount; tk++) {
+          var th = throats[tk];
+          var phU = frac(playT + phaseSpread * (tk / throatCount));
+          var sampleVal = pumpProfile[Math.floor(phU * pLen) % pLen] || 0;
+          var drive = sampleVal * pumpAmp * th.polarity;
+          var topPipe = th.pipeNodes[0];
+          var botPipe = th.pipeNodes[th.pipeNodes.length - 1];
+          // Balanced +drive at top throat entry & -drive at bottom throat exit => exact zero DC drift
+          u[topPipe] = Math.fround(clamp(u[topPipe] + drive, -2.5, 2.5));
+          u[botPipe] = Math.fround(clamp(u[botPipe] - drive, -2.5, 2.5));
+        }
+      }
+
+      for (var i = 0; i < V; i++) {
+        var uC = u[i];
+        var nbrs = adj[i];
+        var negLu = 0;
+        for (var m = 0; m < nbrs.length; m++) {
+          var nb = nbrs[m];
+          var w = nb.kind === 2 ? (nb.w * pipeScale) : nb.w;
+          negLu += w * (u[nb.to] - uC);
+        }
+
+        // Gentle absorbing rim on outer sheet ring in Osmosis mode
+        var onRim = (nodeKind[i] !== 2) && ((posX[i] * posX[i] + posZ[i] * posZ[i]) > 0.92);
+        var nextVal;
+        if (mode === 'diffusion') {
+          var rimLeak = (boundary === 'osmosis' && onRim) ? (visc * 0.4) : 0;
+          nextVal = uC + kappa * negLu - (visc * 0.12 + rimLeak) * uC;
+        } else {
+          var damp = clamp(visc * (boundary === 'osmosis' ? (onRim ? 2.4 : 1.05) : 0.60), 0, 0.45);
+          nextVal = (2 * uC - (1 - damp) * uPrev[i] + c2 * negLu) / (1 + damp);
+        }
+
+        if (boundary === 'wavefold' && Math.abs(nextVal) > 0.85) {
+          var foldT = 0.85, foldW = 0.40;
+          var sgn = nextVal >= 0 ? 1 : -1;
+          var exc = Math.abs(nextVal) - foldT;
+          nextVal = sgn * (foldT + foldW * Math.sin(exc / foldW));
+        } else {
+          nextVal = clamp(nextVal, -2.5, 2.5);
+        }
+
+        uNext[i] = Math.fround(nextVal);
+        vel[i] = Math.fround(nextVal - uC);
+      }
+
+      var tmp = uPrev;
+      uPrev = u;
+      u = uNext;
+      uNext = tmp;
+      stepCount++;
+      return { step: stepCount, vertexCount: V, edgeCount: E };
+    }
+
+    function throatFluxes(pipeConductance) {
+      var ps = clamp(Number(pipeConductance != null ? pipeConductance : 1.0), 0.2, 1.45);
+      var wT = basePipeW * ps;
+      var items = [];
+      var netTop = 0, netBot = 0, absSum = 0;
+
+      for (var k = 0; k < throatCount; k++) {
+        var th = throats[k];
+        var pFirst = th.pipeNodes[0];
+        var pLast = th.pipeNodes[th.pipeNodes.length - 1];
+        // Flux emerging from throat pipe onto top sheet & bottom sheet
+        var fTop = wT * (u[pFirst] - u[th.topMouth]);
+        var fBot = wT * (u[pLast] - u[th.botMouth]);
+
+        // Discrete Gauss ring sum across all sheet edges leaving the top mouth vertex
+        var gTop = 0;
+        var tNbrs = adj[th.topMouth];
+        for (var j = 0; j < tNbrs.length; j++) {
+          if (tNbrs[j].kind !== 2) gTop += tNbrs[j].w * (u[th.topMouth] - u[tNbrs[j].to]);
+        }
+
+        netTop += fTop;
+        netBot += fBot;
+        absSum += Math.abs(fTop);
+
+        items.push({
+          idx: k,
+          polarity: th.polarity,
+          fluxTop: Math.fround(fTop),
+          fluxBot: Math.fround(fBot),
+          gaussRingTop: Math.fround(gTop),
+          uTopMouth: u[th.topMouth],
+          uBotMouth: u[th.botMouth],
+          pipeProfile: th.pipeNodes.map(function (ni) { return u[ni]; })
+        });
+      }
+
+      return {
+        throats: items,
+        netTopFlux: Math.fround(netTop),
+        netBotFlux: Math.fround(netBot),
+        totalAbsFlux: Math.fround(absSum)
+      };
+    }
+
+    function laplacianEnergy(pipeConductance) {
+      var ps = clamp(Number(pipeConductance != null ? pipeConductance : 1.0), 0.2, 1.45);
+      var dirichlet = 0;
+      for (var e = 0; e < E; e++) {
+        var w = edgeKinds[e] === 2 ? (edgeWeights[e] * ps) : edgeWeights[e];
+        var diff = u[edges[e * 2]] - u[edges[e * 2 + 1]];
+        dirichlet += w * diff * diff;
+      }
+      dirichlet *= 0.5;
+
+      var kin = 0, pot = 0, sum = 0, peak = 0;
+      for (var i = 0; i < V; i++) {
+        var ui = u[i], vi = vel[i];
+        pot += ui * ui;
+        kin += vi * vi;
+        sum += ui;
+        var au = Math.abs(ui);
+        if (au > peak) peak = au;
+      }
+      var genus = Math.max(0, throatCount - 1);
+      return {
+        steps: stepCount,
+        throatCount: throatCount,
+        genus: genus,
+        eulerChar: 2 - 2 * genus,
+        vertexCount: V,
+        edgeCount: E,
+        dirichletEnergy: Math.fround(dirichlet),
+        kineticEnergy: Math.fround(0.5 * kin),
+        potentialEnergy: Math.fround(0.5 * pot),
+        totalEnergy: Math.fround(0.5 * (pot + kin)),
+        meanVal: Math.fround(sum / V),
+        peakAbs: Math.fround(peak)
+      };
+    }
+
+    return {
+      throatCount: throatCount,
+      genus: Math.max(0, throatCount - 1),
+      eulerChar: 2 - 2 * Math.max(0, throatCount - 1),
+      rings: rings,
+      sectors: sectors,
+      pipeSegs: pipeSegs,
+      sheetVerts: sheetVerts,
+      vertexCount: V,
+      edgeCount: E,
+      posX: posX,
+      posY: posY,
+      posZ: posZ,
+      nodeKind: nodeKind,
+      edges: edges,
+      edgeKinds: edgeKinds,
+      throats: throats,
+      getField: function () { return u; },
+      getVelocity: function () { return vel; },
+      reset: reset,
+      injectNode: injectNode,
+      pingThroat: pingThroat,
+      pingPoint: pingPoint,
+      step: step,
+      throatFluxes: throatFluxes,
+      laplacianEnergy: laplacianEnergy
+    };
+  }
+
+  // ---- §5.8b Fluid Analytic Staff Seed F_n(w) = ln((w^n - c)/(w^n + c)) & Subtractive Voice Isolation ----
+  // Treats V as a continuous musical Staff whose antipodal (-F), conjugate (F_bar), radial cavity<->carrier
+  // inversion (w -> a^2/w => F + i*pi), odd-harmonic Ramanujan/Fourier series (-2 * sum (a/w)^(n*(2m+1))/(2m+1)),
+  // and subtractive voice solos (SOLO = V - mu * NOT(Voice)) all emerge algebraically for free compute!
+  function windchimeStaffPotential(x, z, opts) {
+    opts = opts || {};
+    var n = clamp(Math.round(opts.n != null ? opts.n : 3), 1, 6); // 2n alternating throats (n=3 => 6 Hex Windchime)
+    var M = 2 * n;
+    var a = Math.max(0.08, Number(opts.ringRadius != null ? opts.ringRadius : 0.62));
+    var rot = Number(opts.rotation || 0);
+    var voice = opts.voice || 'all';       // 'all' | 'solo0' | 'posChoir' | 'negChoir' | 'pair0' | 'harmonic'
+    var harmonicM = clamp(Math.round(opts.harmonicM != null ? opts.harmonicM : 0), 0, 6);
+    var soloMix = clamp(Number(opts.soloMix != null ? opts.soloMix : 0), 0, 1); // mu in [0,1]: V - mu * NOT(Voice)
+    var eps2 = 1e-7;
+
+    var phiAll = 0, psiAll = 0, exAll = 0, ezAll = 0;
+    var phiVoice = 0, psiVoice = 0, exVoice = 0, ezVoice = 0;
+
+    // Exact closed-form pole sum (identical to ln((w^n - c)/(w^n + c)) for full staff)
+    // and simultaneous voice mask so V - NOT(Voice) is exact by construction!
+    for (var k = 0; k < M; k++) {
+      var ang = (PI * k) / n + rot;
+      var wx = a * Math.cos(ang);
+      var wz = a * Math.sin(ang);
+      var qk = (k % 2 === 0) ? 1 : -1;
+      var dx = x - wx;
+      var dz = z - wz;
+      var r2 = dx * dx + dz * dz + eps2;
+
+      var pK = 0.5 * qk * Math.log(r2);
+      var sK = qk * Math.atan2(dz, dx);
+      var exK = (qk * dx) / r2;
+      var ezK = (qk * dz) / r2;
+
+      phiAll += pK;
+      psiAll += sK;
+      exAll += exK;
+      ezAll += ezK;
+
+      var inVoice = (voice === 'all')
+        || (voice === 'solo0' && k === 0)
+        || (voice === 'pair0' && (k === 0 || k === 1))
+        || (voice === 'posChoir' && qk > 0)
+        || (voice === 'negChoir' && qk < 0);
+      if (inVoice) {
+        phiVoice += pK;
+        psiVoice += sK;
+        exVoice += exK;
+        ezVoice += ezK;
+      }
+    }
+
+    // Harmonic Overtone Voice: isolates the m-th odd Ramanujan/Fourier term -2/(2m+1) * (a/w)^(n*(2m+1))
+    // (exterior |w|>a) or dual interior cavity expansion (|w|<a), using exact radial inversion duality!
+    if (voice === 'harmonic') {
+      var rho = Math.sqrt(x * x + z * z);
+      var phiW = Math.atan2(z, x) - rot;
+      var order = n * (2 * harmonicM + 1);
+      var coeff = -2 / (2 * harmonicM + 1);
+      var inside = rho < a;
+      var ratio = inside ? (rho / a) : (a / Math.max(rho, 1e-6));
+      var rPow = Math.pow(clamp(ratio, 0, 0.995), order);
+      var angH = (inside ? 1 : -1) * order * phiW;
+      phiVoice = coeff * rPow * Math.cos(angH);
+      psiVoice = (inside && harmonicM === 0 ? PI : 0) + coeff * rPow * Math.sin(angH);
+      // Analytic gradient of the single harmonic voice
+      var dRad = (inside ? 1 : -1) * coeff * order * (rPow / Math.max(rho, 1e-4));
+      var cA = Math.cos(angH), sA = Math.sin(angH);
+      var cP = Math.cos(phiW + rot), sP = Math.sin(phiW + rot);
+      var er = dRad * cA;
+      var et = -dRad * sA * (inside ? 1 : -1);
+      exVoice = er * cP - et * sP;
+      ezVoice = er * sP + et * cP;
+    }
+
+    // Exact Subtractive Closure: NOT(Voice) = V_all - Voice  =>  F_out = V_all - mu * NOT(Voice)
+    var phiNot = phiAll - phiVoice;
+    var psiNot = psiAll - psiVoice;
+    var exNot = exAll - exVoice;
+    var ezNot = ezAll - ezVoice;
+
+    var phi = phiAll - soloMix * phiNot;
+    var psi = psiAll - soloMix * psiNot;
+    var ex = exAll - soloMix * exNot;
+    var ez = ezAll - soloMix * ezNot;
+    var eMag = Math.sqrt(ex * ex + ez * ez);
+
+    return {
+      phi: phi,
+      psi: psi,
+      ex: ex,
+      ez: ez,
+      eMag: eMag,
+      all: { phi: phiAll, psi: psiAll, ex: exAll, ez: ezAll },
+      voice: { phi: phiVoice, psi: psiVoice, ex: exVoice, ez: ezVoice },
+      complement: { phi: phiNot, psi: psiNot, ex: exNot, ez: ezNot }
+    };
+  }
+
+  // Exact Odd-Harmonic Ramanujan / Fourier Series Decomposition of F_n(w) = -2 * sum (1/(2m+1)) * eta^(n*(2m+1))
+  // Connects the multi-throat Windchime Staff directly to fourierSquare & shellMultipoleTransfer (eta^l)!
+  function windchimeHarmonicSeries(opts) {
+    opts = opts || {};
+    var n = clamp(Math.round(opts.n != null ? opts.n : 3), 1, 6);
+    var eta = clamp(Number(opts.eta != null ? opts.eta : 0.62), 0.02, 0.96); // a / |w| (or |w| / a inside)
+    var phiAng = Number(opts.angle || 0);
+    var maxM = clamp(Math.round(opts.maxM != null ? opts.maxM : 6), 1, 16);
+
+    var terms = [];
+    var sumRe = 0, sumIm = 0;
+    for (var m = 0; m <= maxM; m++) {
+      var odd = 2 * m + 1;
+      var degL = n * odd;
+      var amp = (2 / odd) * Math.pow(eta, degL);
+      var re = -amp * Math.cos(degL * phiAng);
+      var im = amp * Math.sin(degL * phiAng);
+      sumRe += re;
+      sumIm += im;
+      terms.push({
+        m: m,
+        oddMult: odd,
+        degreeL: degL,
+        amp: amp,
+        re: re,
+        im: im,
+        partialRe: sumRe,
+        partialIm: sumIm
+      });
+    }
+
+    // Exact closed-form reference at w = (a / eta) * exp(i * phiAng) with a = 1
+    var wRad = 1 / eta;
+    var exact = windchimeStaffPotential(wRad * Math.cos(phiAng), wRad * Math.sin(phiAng), {
+      n: n, ringRadius: 1, rotation: 0, voice: 'all', soloMix: 0
+    });
+    var errRe = Math.abs(sumRe - exact.phi);
+    return {
+      n: n,
+      eta: eta,
+      angle: phiAng,
+      terms: terms,
+      seriesPhi: sumRe,
+      exactPhi: exact.phi,
+      absError: errRe
+    };
+  }
+
+  // Trace one silky analytic electric-field streamline on the Staff F_n(w) from a + mouth across the
+  // sheet into a - mouth (using 2nd-order midpoint RK2 on exact normalized E = grad Phi), ready for
+  // free 3D dual-sheet + flared-throat loop rendering!
+  function windchimeStaffStreamline(mouthIdx, launchAngle, opts) {
+    opts = opts || {};
+    var n = clamp(Math.round(opts.n != null ? opts.n : 3), 1, 6);
+    var M = 2 * n;
+    var a = Math.max(0.08, Number(opts.ringRadius != null ? opts.ringRadius : 0.62));
+    var rot = Number(opts.rotation || 0);
+    var startR = Math.max(0.03, Number(opts.mouthRadius || 0.085));
+    var outerCap = Math.max(a + 0.25, Number(opts.outerRadius || 1.12));
+    var steps = clamp(Math.round(opts.steps || 72), 16, 160);
+    var ds = Number(opts.stepSize || 0.032);
+    var dir = Number(opts.direction != null ? opts.direction : 1);
+
+    var mIdx = ((Math.round(mouthIdx || 0) % M) + M) % M;
+    var mAng = (PI * mIdx) / n + rot;
+    var sx = a * Math.cos(mAng) + startR * Math.cos(launchAngle);
+    var sz = a * Math.sin(mAng) + startR * Math.sin(launchAngle);
+
+    var pts = [{ x: sx, z: sz }];
+    var cx = sx, cz = sz;
+    var sinkIdx = -1;
+
+    for (var s = 0; s < steps; s++) {
+      var f1 = windchimeStaffPotential(cx, cz, opts);
+      if (f1.eMag < 1e-6) break;
+      var vx1 = (dir * f1.ex) / f1.eMag;
+      var vz1 = (dir * f1.ez) / f1.eMag;
+      // RK2 midpoint step for silky curvature with zero jitter
+      var mx = cx + 0.5 * ds * vx1;
+      var mz = cz + 0.5 * ds * vz1;
+      var f2 = windchimeStaffPotential(mx, mz, opts);
+      var vx = f2.eMag > 1e-6 ? ((dir * f2.ex) / f2.eMag) : vx1;
+      var vz = f2.eMag > 1e-6 ? ((dir * f2.ez) / f2.eMag) : vz1;
+      cx += ds * vx;
+      cz += ds * vz;
+
+      var rad = Math.sqrt(cx * cx + cz * cz);
+      if (rad > outerCap) {
+        cx = (cx / rad) * outerCap;
+        cz = (cz / rad) * outerCap;
+        pts.push({ x: cx, z: cz });
+        break;
+      }
+
+      // Check smooth capture into any opposite-polarity mouth
+      var captured = false;
+      for (var k = 0; k < M; k++) {
+        if (k === mIdx) continue;
+        var ka = (PI * k) / n + rot;
+        var kx = a * Math.cos(ka), kz = a * Math.sin(ka);
+        var d2 = (cx - kx) * (cx - kx) + (cz - kz) * (cz - kz);
+        if (d2 <= startR * startR * 1.15) {
+          pts.push({ x: cx, z: cz });
+          sinkIdx = k;
+          captured = true;
+          break;
+        }
+      }
+      if (captured) break;
+      pts.push({ x: cx, z: cz });
+    }
+
+    return {
+      sourceIdx: mIdx,
+      sinkIdx: sinkIdx,
+      points: pts
+    };
+  }
+
+  // ---- §5.9 Bijective Seed Calculus: Chime (V) <-> BitWave (R_W) "a is to b as b is to a" ----
+  // Unifies docs/VESSEL-CALCULUS.md (3D nilpotent radial ladder d^4 V = 0, Base-8 Sentinel) with
+  // BitWave's BITWAVE-SEED-CALCULUS.md (2D/1D cyclic Z_4 phase ladder rol(R_W, W/4)^4 = R_W,
+  // permanent Base-16 (Y) x 4-Bit (X) dual radix, Gray spatial derivative Delta_x & Natural Fold Delta_W).
+
+  function bitwaveSineHex(widthBits) {
+    var W = clamp(Math.round(Number(widthBits || 64)), 8, 256);
+    var M = Math.max(2, Math.floor(W / 4));
+    var hex = '';
+    for (var j = 0; j < M; j++) {
+      var v = clamp(Math.round(7.5 + 7.5 * Math.sin((TAU * j) / M)), 0, 15);
+      hex += v.toString(16).toUpperCase();
+    }
+    return hex;
+  }
+
+  function bigRol(val, shiftBits, widthBits) {
+    var W = BigInt(widthBits);
+    var mask = (1n << W) - 1n;
+    var s = ((BigInt(shiftBits) % W) + W) % W;
+    var v = val & mask;
+    if (s === 0n) return v;
+    return ((v << s) | (v >> (W - s))) & mask;
+  }
+
+  function bigRor(val, shiftBits, widthBits) {
+    return bigRol(val, widthBits - (shiftBits % widthBits), widthBits);
+  }
+
+  function bigToHexPad(val, nibbles) {
+    var mask = (1n << BigInt(nibbles * 4)) - 1n;
+    return (val & mask).toString(16).toUpperCase().padStart(nibbles, '0');
+  }
+
+  function swarAntiBig(hexStr) {
+    var out = '';
+    for (var i = 0; i < hexStr.length; i++) {
+      var v = parseInt(hexStr[i], 16) & 0xF;
+      out += ((16 - v) & 0xF).toString(16).toUpperCase();
+    }
+    return out;
+  }
+
+  function conjPalindromeHex(hexStr) {
+    var out = '';
+    for (var i = hexStr.length - 1; i >= 0; i--) out += hexStr[i];
+    return out;
+  }
+
+  function bitwaveNaturalFoldHex(targetWidthBits) {
+    // Halve a 2W-bit Sine register around the center seam infinity (W/2):
+    // keeps outer MSB quarter [0 .. M/2) and outer LSB quarter [3M/2 .. 2M) of the 2W Sine!
+    var W = clamp(Math.round(Number(targetWidthBits || 64)), 16, 128);
+    var srcHex = bitwaveSineHex(W * 2);
+    var M2 = srcHex.length;
+    var q = Math.floor(M2 / 4);
+    return srcHex.slice(0, q) + srcHex.slice(M2 - q);
+  }
+
+  function bitwaveSeedLadder(hexStr) {
+    var clean = String(hexStr || '8ADEFEDA85210125').replace(/^0[xX]/, '').replace(/[^0-9a-fA-F]/g, '').toUpperCase();
+    if (!clean.length) clean = '8ADEFEDA85210125';
+    if (clean.length < 2) clean = clean.padStart(2, '8');
+    if (clean.length > 64) clean = clean.slice(0, 64);
+
+    var M = clean.length;
+    var W = M * 4;
+    var mask = (1n << BigInt(W)) - 1n;
+    var H = BigInt('0x' + clean) & mask;
+
+    var qShift = Math.floor(W / 4);
+    var hShift = Math.floor(W / 2);
+
+    // Dual 4-Rung Cyclic Phase Ladder (Z_4): +sin -> +cos -> -sin -> -cos -> +sin
+    var r0 = H;
+    var r1 = bigRol(H, qShift, W);
+    var r2 = bigRol(H, hShift, W);
+    var r3 = bigRor(H, qShift, W);
+    var r4 = bigRol(H, W, W);
+
+    // Nodal masks (0th ^ 2nd and 1st ^ 3rd)
+    var nodal02 = r0 ^ r2;
+    var nodal13 = r1 ^ r3;
+
+    // Klein Four-Group V_4 & exact +1 bridge between ~P and -P
+    var notP = (~H) & mask;
+    var compSum = (H + notP) & mask;
+    var twoCompNeg = (notP + 1n) & mask;
+    var nullSum = (H + twoCompNeg) & mask;
+    var antiHex = swarAntiBig(clean);
+    var antiBig = BigInt('0x' + antiHex) & mask;
+    var swarNullSum = (H + antiBig) & mask;
+    var conjHex = conjPalindromeHex(clean);
+
+    // Spatial Gray Edge Derivative Delta_x = H ^ rol(H, 4)
+    var grayDx = H ^ bigRol(H, 4, W);
+    var grayHex = bigToHexPad(grayDx, M);
+    var grayPeakVal = -1, grayPeakIdx = 0;
+    for (var gi = 0; gi < M; gi++) {
+      var gv = parseInt(grayHex[gi], 16) & 0xF;
+      if (gv > grayPeakVal) { grayPeakVal = gv; grayPeakIdx = gi; }
+    }
+
+    // Width Natural Fold Delta_W (2W-bit Sine halved at infinity seam -> W bits)
+    var foldW = clamp(W, 16, 128);
+    var foldHex = bitwaveNaturalFoldHex(foldW);
+    var sineRefHex = bitwaveSineHex(foldW);
+    var foldMask = (1n << BigInt(foldW)) - 1n;
+    var foldBig = BigInt('0x' + foldHex) & foldMask;
+    var sineBig = BigInt('0x' + sineRefHex) & foldMask;
+    var deltaWXor = foldBig ^ sineBig;
+    var deltaWSub = (foldBig - sineBig + (1n << BigInt(foldW))) & foldMask;
+    var foldGrayDx = foldBig ^ bigRol(foldBig, 4, foldW);
+
+    return {
+      widthBits: W,
+      nibbles: M,
+      nyquistCycles: M / 2,
+      hex: clean,
+      rungs: [
+        { order: 0, symbol: '+sin θ', expr: 'R_W',              hex: bigToHexPad(r0, M), label: 'Carrier P' },
+        { order: 1, symbol: '+cos θ', expr: 'rol(R_W, W/4)',    hex: bigToHexPad(r1, M), label: '+90° Quadrature' },
+        { order: 2, symbol: '−sin θ', expr: 'rol(R_W, W/2)',    hex: bigToHexPad(r2, M), label: '180° Phase Inverse' },
+        { order: 3, symbol: '−cos θ', expr: 'ror(R_W, W/4)',    hex: bigToHexPad(r3, M), label: '−90° Anti-Quad' },
+        { order: 4, symbol: '+sin θ', expr: 'rol(R_W, W) ≡ R_W',hex: bigToHexPad(r4, M), label: 'Z₄ Cyclic Closure' }
+      ],
+      closesCyclically: r4 === r0,
+      nodal02Hex: bigToHexPad(nodal02, M),
+      nodal13Hex: bigToHexPad(nodal13, M),
+      twins: {
+        P: clean,
+        notP: bigToHexPad(notP, M),
+        antiP: antiHex,
+        conjP: conjHex,
+        compSumHex: bigToHexPad(compSum, M),
+        nullSumHex: bigToHexPad(nullSum, M),
+        swarNullHex: bigToHexPad(swarNullSum, M)
+      },
+      grayDxHex: grayHex,
+      grayPeakVal: grayPeakVal,
+      grayPeakIdx: grayPeakIdx,
+      naturalFold: {
+        widthBits: foldW,
+        hex: foldHex,
+        sineHex: sineRefHex,
+        deltaWXorHex: bigToHexPad(deltaWXor, foldW / 4),
+        deltaWSubHex: bigToHexPad(deltaWSub, foldW / 4),
+        grayDxHex: bigToHexPad(foldGrayDx, foldW / 4)
+      }
+    };
+  }
+
+  // Unified Kinetic Bijective Seed Projection ("a is to b as b is to a")
+  // Drives the main Chime's Manim-style expanding/compacting Seed Formula directly from live state + LFOs.
+  function bijectiveSeedState(state, opts) {
+    state = state || {};
+    opts = opts || {};
+    var R = Math.max(0.05, Number(state.r != null ? state.r : 1));
+    var rIn = clamp(Number(state.rIn != null ? state.rIn : 0), 0, R * 2.5);
+    var lam = clamp(Number(state.collapseLambda != null ? state.collapseLambda : 0), 0, 1);
+    var kap = clamp(Number(state.attractKappa != null ? state.attractKappa : 0), 0, 1);
+    var playT = frac(Number(opts.playT != null ? opts.playT : (state.playT || 0)));
+    var sigma = Math.round(Number(state.sentinelOctave || 0));
+    var rates = opts.liveRates || { dR: 0, dr: 0 };
+    var routes = Array.isArray(opts.routes) ? opts.routes : [];
+    var toggles = state.toggles || {};
+
+    var vc = vesselCalculus(state, { dR: rates.dR || 0, dr: rates.dr || 0, dTheta: TAU * (state.f || 1) });
+    var s2 = sliceCalculus2D(state, { dR: rates.dR || 0, dr: rates.dr || 0 });
+    var res = sphereResonance(state, playT);
+
+    // Side B register selection: live feed hex, Natural Fold preview, or canonical 64-bit Sine
+    var baseHex = opts.foldPreview ? bitwaveNaturalFoldHex(64) : (opts.bitwaveHex || '8ADEFEDA85210125');
+    var bw = bitwaveSeedLadder(baseHex);
+    var col = (lam > 1e-4 || kap > 1e-4)
+      ? cavityCollapseProfile(state, { hex: bw.hex, lambda: lam, kappa: kap, bins: 64 })
+      : null;
+
+    var activeNibIdx = Math.floor(playT * bw.nibbles) % bw.nibbles;
+    var activeNibChar = bw.hex.charAt(activeNibIdx) || '8';
+    var activeNibVal = parseInt(activeNibChar, 16) & 0xF;
+
+    // Inspect active LFO modulation routes targeting sphere geometry / collapse
+    var activeRouteTags = [];
+    var rRouted = false, rInRouted = false, lamRouted = false, kapRouted = false;
+    for (var ri = 0; ri < routes.length; ri++) {
+      var rt = routes[ri];
+      if (!rt || !rt.enabled) continue;
+      var srcShort = rt.srcShort || rt.src || 'L';
+      if (rt.dst === 'r') { rRouted = true; activeRouteTags.push('R←' + srcShort); }
+      else if (rt.dst === 'rIn') { rInRouted = true; activeRouteTags.push('r←' + srcShort); }
+      else if (rt.dst === 'collapseLambda') { lamRouted = true; activeRouteTags.push('λ←' + srcShort); }
+      else if (rt.dst === 'attractKappa') { kapRouted = true; activeRouteTags.push('κ←' + srcShort); }
+      else if (rt.dst === 'phaseDeg') { activeRouteTags.push('φ←' + srcShort); }
+      else if (rt.dst === 'orderN') { activeRouteTags.push('N←' + srcShort); }
+    }
+
+    var dEff = 3 - 2 * lam; // Continuous dimensional descent: 3 (V) -> 2 (A) -> 1 (R_W)
+    var radixLabel = lam < 0.35 ? 'Base-8 (2³)' : (lam < 0.80 ? 'Base-4 (2²)' : 'Base-16 × 4b');
+    var dimFormula = lam < 0.35
+      ? ('V₃ = 4/3·π(R³ − r³)')
+      : (lam < 0.80
+        ? ('V₂ = π(R² − r²) = ' + s2.A.toFixed(2))
+        : ('V₁ = 2(R − r) → R_' + bw.widthBits));
+
+    // Kinetic clauses that unfold ONLY when live Chime systems awaken them (and compact back when quiet!)
+    var clauses = [];
+    var isBreathing = rRouted || rInRouted || Math.abs(rates.dR || 0) > 1e-4 || Math.abs(rates.dr || 0) > 1e-4;
+    if (state.lockVolume || isBreathing) {
+      if (state.lockVolume) {
+        clauses.push({
+          id: 'dynamics',
+          tone: 'emerald',
+          label: 'Lock V',
+          text: 'V̇/V = 0  ⇒  dR/dr = η² = ' + (vc.eta * vc.eta).toFixed(3) + (activeRouteTags.length ? ('  [' + activeRouteTags.slice(0, 3).join(' · ') + ']') : '')
+        });
+      } else {
+        var rSign = vc.dynamics.dVOverV >= 0 ? '+' : '';
+        clauses.push({
+          id: 'dynamics',
+          tone: 'cyan',
+          label: 'Breathing',
+          text: 'V̇/V = 3(Ṙ/R) − [3η²/(1−η³)]η̇ = ' + (Number.isFinite(vc.dynamics.dVOverV) ? (rSign + vc.dynamics.dVOverV.toFixed(2)) : '∞') +
+            (activeRouteTags.length ? ('  [' + activeRouteTags.slice(0, 3).join(' · ') + ']') : '')
+        });
+      }
+    }
+
+    if (lam > 0.005 || kap > 0.005 || lamRouted || kapRouted || opts.foldPreview) {
+      var nullStr = col ? (col.isExactNull ? '−∞ dB ★' : (col.nullDb.toFixed(1) + ' dB')) : '0x8 pivot';
+      clauses.push({
+        id: 'collapse',
+        tone: 'emerald',
+        label: opts.foldPreview ? 'Fold Δ_W' : 'V ⇄ R_W',
+        text: 'd=' + dEff.toFixed(2) + ' · ' + dimFormula + ' · Δ=' + ((1 - lam) * Math.max(0, R - rIn)).toFixed(2) +
+          (kap > 0.005 ? (' · κ=' + kap.toFixed(2) + ' (' + nullStr + ')') : '')
+      });
+    }
+
+    var condInfo = opts.conductiveInfo || state._lastConductiveInfo || null;
+    if (toggles.conductiveMesh) {
+      var dirE = condInfo && condInfo.metrics ? condInfo.metrics.dirichletEnergy : 0;
+      var domL = condInfo && condInfo.dominantBand ? condInfo.dominantBand.label : 'Y0,0';
+      clauses.push({
+        id: 'tension',
+        tone: 'cyan',
+        label: 'Flux & Tension',
+        text: '∂V = ±4π(R²,−r²) · T_ℓ = η^ℓ · ½uᵀLu = ' + dirE.toFixed(2) + ' · ' + domL
+      });
+    }
+
+    if (sigma !== 0 || toggles.strobeN) {
+      var orderN = Math.round(state.orderN || 19);
+      var cub = cubeLatticeCheck(orderN);
+      clauses.push({
+        id: 'scale',
+        tone: 'gold',
+        label: sigma !== 0 ? ('Sentinel σ=' + sigma) : ('Order N=' + orderN),
+        text: (sigma !== 0 ? ('R_sent = R·2^' + sigma + ' · V×8^' + sigma) : '') +
+          (sigma !== 0 && toggles.strobeN ? '  ·  ' : '') +
+          (toggles.strobeN ? (cub.isCubanPrime ? ('Cuban ★ ' + cub.R + '³−' + cub.r + '³ = ' + orderN) : ('Z_' + orderN + ' · stride ' + Math.round(state.n || 1))) : '')
+      });
+    }
+
+    var twinMode = state.twinMode || 'both';
+    var twinAlgebra = twinMode === 'antipodal'
+      ? { chime: '−P Null: P + (−P) = 0', bitwave: 'P + (~P+1) = ' + bw.twins.nullSumHex.slice(0, 8) + '…' }
+      : (twinMode === 'conjugate'
+        ? { chime: 'P̄ Conj: (P + P̄)/2 = Re(P)', bitwave: 'P̄ = pal(R_W) = ' + bw.twins.conjP.slice(0, 8) + '…' }
+        : (twinMode === 'off'
+          ? { chime: 'Dry Carrier P · SOLO = V − NOT(P)', bitwave: 'P + (~P) = ' + bw.twins.compSumHex.slice(0, 8) + '…' }
+          : { chime: 'V₄ Twins: −P Null & P̄ Conj · V − NOT(Shell)', bitwave: '0th⊕2nd = ' + bw.nodal02Hex.slice(0, 8) + '…' }));
+
+    // Paired 5-row Chime Radial Ladder (A) mirroring BitWave Cyclic Phase Ladder (B)
+    var chimeRungs = [
+      {
+        order: 0,
+        name: 'Volume V',
+        expr: '4/3·π(R³ − r³)',
+        valText: vc.V.toFixed(3) + ' (' + vc.vUnit.toFixed(2) + '·V₀)',
+        note: 'Conserved Staff · Lock V'
+      },
+      {
+        order: 1,
+        name: 'Surface Flux ∂V',
+        expr: '+4πR², −4πr²',
+        valText: '+' + vc.d1.dR.toFixed(2) + ', ' + vc.d1.dr.toFixed(2) + ' · η²=' + (vc.eta * vc.eta).toFixed(2),
+        note: 'Gauss ±4πq & Lock-V Jacobian'
+      },
+      {
+        order: 2,
+        name: 'Circumf. & Tension ∂²V',
+        expr: '8πR, −8πr → 2πR',
+        valText: 'C=' + (TAU * R).toFixed(2) + ' · Δ=' + Math.max(0, R - rIn).toFixed(2) + ' · 2/R=' + (2 / R).toFixed(2),
+        note: 'Triad ' + (res.syzygy ? res.syzygy.triadText : '1:2:2') + ' · Young–Laplace'
+      },
+      {
+        order: 3,
+        name: 'Pure π Null ∂³V',
+        expr: '+8π, −8π (sum = 0)',
+        valText: '±25.133 → 0 · 0x40490FDB',
+        note: 'Exact Antipodal π Carrier'
+      },
+      {
+        order: 4,
+        name: 'Radial Closure ∂⁴V',
+        expr: '∂⁴V ≡ 0',
+        valText: '0 (Nilpotent Closure)',
+        note: 'Dual to BitWave Z₄ Closure'
+      }
+    ];
+
+    return {
+      R: Math.fround(R),
+      rIn: Math.fround(rIn),
+      diameter: Math.fround(2 * R),
+      circumference: Math.fround(TAU * R),
+      wallDelta: Math.fround(Math.max(0, R - rIn)),
+      eta: Math.fround(vc.eta),
+      lambda: Math.fround(lam),
+      kappa: Math.fround(kap),
+      dEff: Math.fround(dEff),
+      radixLabel: radixLabel,
+      dimFormula: dimFormula,
+      sigma: sigma,
+      lockVolume: !!state.lockVolume,
+      isCompact: clauses.length === 0,
+      clauses: clauses,
+      activeRouteTags: activeRouteTags,
+      twinAlgebra: twinAlgebra,
+      chimeRungs: chimeRungs,
+      bitwave: bw,
+      activeNibble: {
+        idx: activeNibIdx,
+        hex: activeNibChar,
+        val: activeNibVal,
+        bin: activeNibVal.toString(2).padStart(4, '0')
+      },
+      vessel: vc,
+      slice2d: s2,
+      syzygy: res.syzygy,
+      foldPreview: !!opts.foldPreview
+    };
+  }
+
+  // ---- §5.10 The Gestalt Monad, Dimensional Self-Similarity (1 - eta^d = eta) & Musical Key-Change ----
+  // Unifies the 3D Supergolden ratio (psi: psi^3 = psi^2 + 1), 2D Golden ratio (phi: phi^2 = phi + 1),
+  // and 1D Octave (2: 2^1 = 2^0 + 1) as ONE continuous dimensional equilibrium 1 - eta^d = eta across
+  // d = 3 - 2*lambda, and selects the single cleanest ("fewest accidentals") mathematical key for the live Chime.
+
+  var GOLDEN_PHI = (1 + Math.sqrt(5)) / 2;
+  var SUPERGOLDEN_PSI = (1 / 3) + cbrtFn((29 + 3 * Math.sqrt(93)) / 54) + cbrtFn((29 - 3 * Math.sqrt(93)) / 54);
+
+  function solveSelfSimilarAlpha(d) {
+    var dim = clamp(Number(d != null ? d : 3), 1, 6);
+    if (Math.abs(dim - 1) < 1e-12) return 2;
+    if (Math.abs(dim - 2) < 1e-12) return GOLDEN_PHI;
+    if (Math.abs(dim - 3) < 1e-12) return SUPERGOLDEN_PSI;
+    // Solve f(a) = a^d - a^(d-1) - 1 = 0 on (1, 2] via Newton-Raphson (strictly convex for a > 1)
+    var a = 1 + 1 / dim;
+    for (var i = 0; i < 12; i++) {
+      var aDm1 = Math.pow(a, dim - 1);
+      var aD = aDm1 * a;
+      var f = aD - aDm1 - 1;
+      var df = dim * aDm1 - (dim - 1) * Math.pow(a, dim - 2);
+      if (Math.abs(df) < 1e-15) break;
+      var next = a - f / df;
+      if (Math.abs(next - a) < 1e-14) { a = next; break; }
+      a = next;
+    }
+    return a;
+  }
+
+  function selfSimilarDimensionState(R, rIn, lambda) {
+    var outerR = Math.max(0.05, Number(R != null ? R : 1));
+    var innerR = clamp(Number(rIn != null ? rIn : 0), 0, outerR * 2.5);
+    var lam = clamp(Number(lambda != null ? lambda : 0), 0, 1);
+    var dEff = 3 - 2 * lam;
+    var alphaStar = solveSelfSimilarAlpha(dEff);
+    var etaStar = 1 / alphaStar;
+    var eta = innerR / outerR;
+    var alpha = innerR > 1e-6 ? (outerR / innerR) : Infinity;
+    var centsFromStar = (isFinite(alpha) && alpha > 0)
+      ? (1200 * Math.log(alpha / alphaStar) / Math.LN2)
+      : Infinity;
+
+    var anchors = [
+      { id: 'd3', d: 3, symbol: 'ψ', name: 'Supergolden', alpha: SUPERGOLDEN_PSI, eta: 1 / SUPERGOLDEN_PSI, cents: 1200 * Math.log(SUPERGOLDEN_PSI) / Math.LN2 },
+      { id: 'd2', d: 2, symbol: 'φ', name: 'Golden',      alpha: GOLDEN_PHI,      eta: 1 / GOLDEN_PHI,      cents: 1200 * Math.log(GOLDEN_PHI) / Math.LN2 },
+      { id: 'd1', d: 1, symbol: '2', name: 'Octave',      alpha: 2,               eta: 0.5,                 cents: 1200 }
+    ];
+    var nearest = anchors[0];
+    var bestAbs = Infinity;
+    for (var i = 0; i < anchors.length; i++) {
+      var an = anchors[i];
+      an.deltaCents = (isFinite(alpha) && alpha > 0)
+        ? (1200 * Math.log(alpha / an.alpha) / Math.LN2)
+        : Infinity;
+      an.locked = Math.abs(an.deltaCents) <= 18;
+      if (Math.abs(an.deltaCents) < bestAbs) {
+        bestAbs = Math.abs(an.deltaCents);
+        nearest = an;
+      }
+    }
+
+    var bowDeltaCents = (isFinite(alpha) && alpha > 0)
+      ? (1200 * Math.log(alpha / Math.SQRT2) / Math.LN2)
+      : Infinity;
+
+    // Exact algebraic invariant at 1 - eta^d = eta: V_cavity / V_shell === eta^(d-1) === Lock-V Jacobian!
+    var shellFractionStar = 1 - Math.pow(etaStar, dEff);
+    var cavityToShellStar = Math.pow(etaStar, dEff) / shellFractionStar;
+    var jacobianStar = Math.pow(etaStar, dEff - 1);
+
+    var isLocked = Math.abs(centsFromStar) <= 22 || bestAbs <= 18;
+    var lockSymbol = nearest.locked ? nearest.symbol : (Math.abs(dEff - 3) < 0.08 ? 'ψ' : (Math.abs(dEff - 2) < 0.08 ? 'φ' : (Math.abs(dEff - 1) < 0.08 ? '2' : 'α*')));
+
+    return {
+      dEff: dEff,
+      alphaStar: alphaStar,
+      etaStar: etaStar,
+      shellFractionStar: shellFractionStar,
+      cavityToShellStar: cavityToShellStar,
+      jacobianStar: jacobianStar,
+      eta: eta,
+      alpha: alpha,
+      centsFromStar: centsFromStar,
+      bowDeltaCents: bowDeltaCents,
+      anchors: anchors,
+      nearestAnchor: nearest,
+      isLocked: isLocked,
+      lockSymbol: lockSymbol
+    };
+  }
+
+  // Unified Timbral Medium & Observability Projection (Eikonal Tank + Conductive Wireframe Mesh)
+  // Both existing surfaces obey one damped wave operator: d2u/dt2 + 2*gamma*du/dt + c^2*L*u = g*eta^2*(u_in - u),
+  // dressing the lossless ("Oxygen") chromatic vessel with complex frequency s = -gamma +/- i*sqrt(omega^2 - gamma^2),
+  // quality factor Q = omega/(2*gamma), fluid cycle-observability threshold A_0 > A_min * exp(pi*N_obs / Q),
+  // and passive C1 brass/reed wavefold threshold |u| > 0.85.
+  function mediumTimbreState(state, opts) {
+    state = state || {};
+    opts = opts || {};
+    var toggles = state.toggles || {};
+    var R = Math.max(0.05, Number(state.r != null ? state.r : 1));
+    var rIn = clamp(Number(state.rIn != null ? state.rIn : 0), 0, R * 2.5);
+    var eta = clamp(rIn / R, 0, 0.99);
+    var alpha = eta > 0.01 ? (1 / eta) : 1;
+    var f = Math.max(0.25, Number(state.f != null ? state.f : 1));
+    var tankInfo = opts.tankInfo || state._lastTankInfo || null;
+    var condInfo = opts.conductiveInfo || state._lastConductiveInfo || null;
+
+    var tankActive = !!((toggles.floorWt && state.floorMode === 'tank') || (tankInfo && tankInfo.metrics));
+    var meshActive = !!(toggles.conductiveMesh || (condInfo && condInfo.metrics));
+    var activeMedium = (tankActive && meshActive) ? 'tank_mesh'
+      : (tankActive ? 'tank' : (meshActive ? 'mesh' : 'oxygen'));
+
+    var obsFloor = opts.obsFloor != null ? Math.max(1e-4, Number(opts.obsFloor)) : 0.0625; // 1/16 = 1 4-bit nibble (-24 dB)
+    var dirE = condInfo && condInfo.metrics ? Number(condInfo.metrics.dirichletEnergy || 0) : 0;
+    var domBand = condInfo && condInfo.dominantBand ? condInfo.dominantBand.label : 'Y0,0';
+    var meshPeak = condInfo && condInfo.metrics ? Number(condInfo.metrics.peakAbs || 0) : 0;
+    var meshTransPct = condInfo && condInfo.transmissionPct != null ? Number(condInfo.transmissionPct) : Math.round(eta * eta * 100);
+    var meshBoundary = (condInfo && condInfo.boundary) || state.conductiveBoundary || 'osmosis';
+    var meshMode = (condInfo && condInfo.mode) || state.conductiveMode || 'wave';
+
+    var tankPeak = tankInfo && tankInfo.metrics ? Number(tankInfo.metrics.peakAbs || 0) : 0;
+    var tankEnergy = tankInfo && tankInfo.metrics ? Number(tankInfo.metrics.energyTotal || 0) : 0;
+    var tankTransPct = tankInfo && tankInfo.metrics ? Math.round(Number(tankInfo.metrics.transmissionRatio || 0) * 100) : 0;
+    var tankBoundary = (tankInfo && tankInfo.boundary) || state.tankBoundary || 'osmosis';
+    var tankRefractive = (tankInfo && tankInfo.refractive != null) ? !!tankInfo.refractive : (state.tankRefractive !== false);
+    var smooth = clamp(Number(state.floorSmooth != null ? state.floorSmooth : 0.52), 0, 1);
+    var tankVisc = (tankInfo && tankInfo.viscosity != null) ? Number(tankInfo.viscosity) : (0.004 + smooth * 0.11);
+
+    var gamma = 0;
+    var omega = (PI * f) / R;
+    var peakAbs = 0;
+    var wavefolding = false;
+    var refractiveIndex = 1;
+
+    if (tankActive) {
+      gamma = clamp(tankVisc * (1 + 0.85 * eta * eta), 0.0005, 0.45);
+      refractiveIndex = tankRefractive ? clamp(alpha, 1, 3.2) : 1;
+      var cOut = tankRefractive ? (0.48 / refractiveIndex) : 0.36;
+      omega = (cOut * f) / R; // matched to per-step discrete damping units in createViscoelasticTank
+      peakAbs = tankPeak;
+      wavefolding = (tankBoundary === 'wavefold' && tankPeak > 0.85) || (meshActive && meshBoundary === 'wavefold' && meshPeak > 0.85);
+    } else if (meshActive) {
+      var mVisc = 0.028;
+      gamma = meshMode === 'diffusion'
+        ? clamp(mVisc * 4.0, 0.01, 0.45)
+        : clamp(mVisc * (meshBoundary === 'osmosis' ? (1.15 + 0.45 * eta) : 0.65), 0.0005, 0.45);
+      omega = meshMode === 'diffusion' ? 0 : ((0.35 * f) / R);
+      peakAbs = meshPeak;
+      wavefolding = meshBoundary === 'wavefold' && meshPeak > 0.85;
+    }
+
+    var Q = gamma > 1e-6 ? (omega / (2 * gamma)) : Infinity;
+    var overdamped = activeMedium !== 'oxygen' && (omega <= gamma || Q <= 0.5);
+    var omegaDamped = overdamped ? 0 : Math.sqrt(Math.max(0, omega * omega - gamma * gamma));
+    var minAmpForOneCycle = activeMedium === 'oxygen'
+      ? obsFloor
+      : (overdamped ? Infinity : Math.fround(obsFloor * Math.exp(PI / Math.max(0.01, Q))));
+    var observableCycles = activeMedium === 'oxygen'
+      ? Infinity
+      : ((!overdamped && peakAbs > obsFloor) ? Math.fround((Q / PI) * Math.log(peakAbs / obsFloor)) : 0);
+
+    return {
+      activeMedium: activeMedium,
+      tankActive: tankActive,
+      meshActive: meshActive,
+      gamma: Math.fround(gamma),
+      omega: Math.fround(omega),
+      omegaDamped: Math.fround(omegaDamped),
+      Q: Number.isFinite(Q) ? Math.fround(Q) : Infinity,
+      overdamped: overdamped,
+      obsFloor: Math.fround(obsFloor),
+      minAmpForOneCycle: minAmpForOneCycle,
+      observableCycles: observableCycles,
+      peakAbs: Math.fround(peakAbs),
+      wavefolding: wavefolding,
+      refractiveIndex: Math.fround(refractiveIndex),
+      tank: {
+        active: tankActive,
+        viscosity: Math.fround(tankVisc),
+        boundary: tankBoundary,
+        refractive: tankRefractive,
+        energyTotal: Math.fround(tankEnergy),
+        transmissionPct: tankTransPct,
+        peakAbs: Math.fround(tankPeak)
+      },
+      mesh: {
+        active: meshActive,
+        mode: meshMode,
+        boundary: meshBoundary,
+        dirichletEnergy: Math.fround(dirE),
+        transmissionPct: meshTransPct,
+        dominantBand: domBand,
+        peakAbs: Math.fround(meshPeak)
+      }
+    };
+  }
+
+  // Live Archimedes Slice & Exact Cavalieri Volume Decomposition:
+  //   V(R, r) = integral_{-R}^{+R} A_slice(z) dz = V_swept(z) + V_rem(z)
+  // where A_slice(z) = pi * ((R^2 - z^2) - (r^2 - z^2)_+) equals the constant
+  // Archimedes ring pi*(R^2 - r^2) = (1/4)*(dR + dr)V across |z| <= r, and the
+  // complement V_rem(z) = V - V_swept(z) provides the exact conserved split.
+  function archimedesSliceState(state, playT) {
+    state = state || {};
+    var t = playT != null ? Number(playT) : Number(state.playT || 0);
+    var res = sphereResonance(state, t);
+    var R = Math.max(0.05, Number(state.r != null ? state.r : 1));
+    var rIn = clamp(Number(state.rIn != null ? state.rIn : 0), 0, R);
+    var eta = R > 0 ? clamp(rIn / R, 0, 1) : 0;
+    var zNorm = clamp(Number(res.slice.zNorm || 0), -1, 1);
+    var z = clamp(zNorm * R, -R, R);
+    var cavityActive = rIn > 0.005;
+    var inCavitySpan = !!res.slice.inCavitySpan;
+    var atEquator = Math.abs(zNorm) <= 0.03;
+    var atPole = Math.abs(zNorm) >= 0.995;
+    var regime = atPole ? 'pole' : (inCavitySpan ? 'corridor' : 'cap');
+    var regimeLabel = atEquator ? 'z=0' : (regime === 'corridor' ? 'RING' : (regime === 'pole' ? 'POLE' : 'CAP'));
+
+    var vOutTotal = UNIT_SPHERE_V0 * R * R * R;
+    var vInTotal = cavityActive ? (UNIT_SPHERE_V0 * rIn * rIn * rIn) : 0;
+    var totalV = Math.max(0, vOutTotal - vInTotal);
+    var vOutSwept = PI * ((2 / 3) * R * R * R + R * R * z - (1 / 3) * z * z * z);
+    var zr = cavityActive ? clamp(z, -rIn, rIn) : 0;
+    var vInSwept = cavityActive ? (PI * ((2 / 3) * rIn * rIn * rIn + rIn * rIn * zr - (1 / 3) * zr * zr * zr)) : 0;
+    var sweptV = clamp(vOutSwept - vInSwept, 0, totalV);
+    var remV = Math.max(0, totalV - sweptV);
+    var sweptFrac = totalV > 1e-12 ? clamp(sweptV / totalV, 0, 1) : 0.5;
+    var areaRing = Number(res.slice.areaRing || 0);
+    var ringAreaConst = Number(res.slice.ringAreaConst || 0);
+    var areaFrac = ringAreaConst > 1e-12 ? clamp(areaRing / ringAreaConst, 0, 1) : 0;
+    var corridorVolFrac = (cavityActive && totalV > 1e-12)
+      ? clamp((2 * rIn * ringAreaConst) / totalV, 0, 1)
+      : 0;
+    var active = !!(state.toggles && state.toggles.resonanceMode);
+
+    return {
+      active: active,
+      R: Math.fround(R),
+      rIn: Math.fround(rIn),
+      eta: Math.fround(eta),
+      cavityActive: cavityActive,
+      zNorm: Math.fround(zNorm),
+      z: Math.fround(z),
+      rhoOut: res.slice.rhoOut,
+      rhoIn: res.slice.rhoIn,
+      areaOut: res.slice.areaOut,
+      areaIn: res.slice.areaIn,
+      areaRing: res.slice.areaRing,
+      ringAreaConst: res.slice.ringAreaConst,
+      dVdz: res.slice.areaRing,
+      inCavitySpan: inCavitySpan,
+      atEquator: atEquator,
+      atPole: atPole,
+      regime: regime,
+      regimeLabel: regimeLabel,
+      equatorProximity: Math.fround(1 - Math.abs(zNorm)),
+      totalV: Math.fround(totalV),
+      sweptV: Math.fround(sweptV),
+      remV: Math.fround(remV),
+      sweptFrac: Math.fround(sweptFrac),
+      remFrac: Math.fround(1 - sweptFrac),
+      areaFrac: Math.fround(areaFrac),
+      corridorVolFrac: Math.fround(corridorVolFrac)
+    };
+  }
+
+  function gestaltMonadScore(state, opts) {
+    state = state || {};
+    opts = opts || {};
+    var seed = bijectiveSeedState(state, opts);
+    var ss = selfSimilarDimensionState(seed.R, seed.rIn, seed.lambda);
+    var med = mediumTimbreState(state, opts);
+    var stSpace = stateSpaceScale(state, opts);
+    var toggles = state.toggles || {};
+    var twinMode = state.twinMode || 'both';
+    var playT = frac(Number(opts.playT != null ? opts.playT : (state.playT || 0)));
+    var sl = archimedesSliceState(state, playT);
+    var orderN = Math.round(state.orderN || 19);
+    var cub = cubeLatticeCheck(orderN);
+    var dirE = med.mesh.dirichletEnergy;
+    var domBand = med.mesh.dominantBand;
+    var bw = seed.bitwave;
+    var vc = seed.vessel;
+    var nibIdx = seed.activeNibble.idx;
+    var lockedNibbles = clamp(nibIdx + 1, 1, bw.nibbles);
+
+    // Evaluate live real projection Re(P) at playT for the Conjugate P_bar key
+    var phPt = (opts.playheadPoint && isFinite(opts.playheadPoint.x))
+      ? opts.playheadPoint
+      : { x: seed.R * Math.cos(TAU * playT), y: seed.R * Math.sin(TAU * playT), z: 0 };
+
+    // Converging decimal string for self-similar anchor (like Ramanujan's green converged digits of pi!)
+    var ssDigits = (ss.nearestAnchor.id === 'd3')
+      ? '1.465571231876768'
+      : (ss.nearestAnchor.id === 'd2' ? '1.618033988749895' : '2.000000000000000');
+    var ssErr = isFinite(ss.nearestAnchor.deltaCents) ? Math.abs(ss.nearestAnchor.deltaCents) : 999;
+    var ssLockedChars = ssErr <= 0.5 ? ssDigits.length
+      : (ssErr <= 4 ? 11 : (ssErr <= 18 ? 7 : (ssErr <= 60 ? 4 : 2)));
+    var ssCentsTxt = isFinite(ss.nearestAnchor.deltaCents)
+      ? ((ss.nearestAnchor.deltaCents >= 0 ? '+' : '') + ss.nearestAnchor.deltaCents.toFixed(1) + '¢')
+      : '∞';
+
+    var r0Lock = state.lockedR0 != null && isFinite(state.lockedR0)
+      ? state.lockedR0
+      : cbrtFn(Math.max(0, Math.pow(seed.R, 3) - Math.pow(seed.rIn, 3)));
+    var piHex = bitInspect(PI).hex;
+    var collapseLockedChars = seed.lambda > 0.01
+      ? clamp(Math.round(seed.lambda * bw.nibbles), 1, bw.nibbles)
+      : lockedNibbles;
+    var deltaHint = opts.foldPreview
+      ? ('Fold Δ_W · cliff 0x' + bw.grayPeakVal.toString(16).toUpperCase() + '@' + bw.grayPeakIdx)
+      : (med.tankActive
+        ? ('γ=' + med.gamma.toFixed(3) + ' · c_in/c_out=' + med.refractiveIndex.toFixed(2) + ' · E_sh ' + med.tank.transmissionPct + '%')
+        : (med.meshActive
+          ? ('½uᵀLu = ' + dirE.toFixed(2) + ' · ' + domBand + ' · ηˡ ' + med.mesh.transmissionPct + '%')
+          : (toggles.strobeN
+            ? (cub.isCubanPrime ? ('Cuban ' + cub.R + '³−' + cub.r + '³ = ' + orderN) : ('Z_' + orderN + ' · stride ' + Math.round(state.n || 1)))
+            : ('Δₓ pk 0x' + bw.grayPeakVal.toString(16).toUpperCase() + '@' + bw.grayPeakIdx))));
+
+    var qText = Number.isFinite(med.Q) ? med.Q.toFixed(1) : '∞';
+    var nObsText = Number.isFinite(med.observableCycles) ? med.observableCycles.toFixed(1) : '∞';
+    var deltaStream;
+    if (med.tankActive && !opts.foldPreview) {
+      var qDigits = (Number.isFinite(med.Q) ? med.Q.toFixed(3) : '0.000') + '  N=' + nObsText;
+      var qLocked = med.overdamped ? 1 : clamp(Math.round(Math.min(1, med.observableCycles / 6) * qDigits.length), 2, qDigits.length);
+      deltaStream = {
+        symbol: 'Q',
+        digits: qDigits,
+        lockedCount: qLocked,
+        activeIdx: clamp(qLocked - 1, 0, qDigits.length - 1),
+        scalar: med.wavefolding ? ('fold ' + med.peakAbs.toFixed(2)) : ('E_sh ' + med.tank.transmissionPct + '%'),
+        hint: deltaHint
+      };
+    } else {
+      deltaStream = {
+        symbol: 'Δₓ',
+        digits: bw.grayDxHex,
+        lockedCount: clamp(bw.grayPeakIdx + 1, 1, bw.nibbles),
+        activeIdx: bw.grayPeakIdx,
+        scalar: med.meshActive
+          ? ('uᵀLu ' + dirE.toFixed(2) + ' · ' + med.mesh.transmissionPct + '%')
+          : ('pk 0x' + bw.grayPeakVal.toString(16).toUpperCase()),
+        hint: deltaHint
+      };
+    }
+
+    // Live Archimedes Slice formatting for key V3 when Resonance is active
+    var slZTxt = (sl.z >= 0 ? '+' : '−') + Math.abs(sl.z).toFixed(2);
+    var slDigits = sl.sweptV >= 100 ? sl.sweptV.toFixed(3) : sl.sweptV.toFixed(6);
+    var slLocked = clamp(Math.round(sl.sweptFrac * slDigits.length), sl.sweptFrac > 0.001 ? 1 : 0, slDigits.length);
+    var slPct = Math.round(sl.sweptFrac * 100);
+
+    // Eight interchangeable musical keys of the exact same live Origin / Chime moment
+    var keys = [
+      {
+        id: 'V3',
+        clef: sl.active ? 'A(z)' : 'V₃',
+        label: sl.active ? 'A(z) · V' : 'Vessel V',
+        role: sl.active
+          ? ('Archimedes Slice (' + sl.regimeLabel + ') · ∫A(z)dz = V')
+          : '3D Hollow Seed',
+        formulaText: sl.active
+          ? (sl.inCavitySpan
+            ? ('A(' + slZTxt + ') = π(R² − r²) = ' + sl.areaRing.toFixed(2))
+            : ('A(' + slZTxt + ') = π(R² − z²) = ' + sl.areaRing.toFixed(2)))
+          : ('V = 4/3·π(' + seed.R.toFixed(2) + '³ − ' + seed.rIn.toFixed(2) + '³)'),
+        parts: sl.active
+          ? {
+              kind: 'V3',
+              hasSlice: true,
+              inCavitySpan: sl.inCavitySpan,
+              atEquator: sl.atEquator,
+              regime: sl.regime,
+              regimeLabel: sl.regimeLabel,
+              z: slZTxt,
+              zNorm: sl.zNorm.toFixed(2),
+              A: sl.areaRing.toFixed(2),
+              R: seed.R.toFixed(2),
+              r: seed.rIn.toFixed(2),
+              V: sl.totalV.toFixed(3),
+              sweptV: sl.sweptV.toFixed(3),
+              remV: sl.remV.toFixed(3),
+              pct: slPct
+            }
+          : { kind: 'V3', hasSlice: false, R: seed.R.toFixed(2), r: seed.rIn.toFixed(2), V: vc.V.toFixed(3) },
+        stream: sl.active
+          ? {
+              symbol: '∫A',
+              digits: slDigits,
+              lockedCount: slLocked,
+              activeIdx: clamp(slLocked - 1, 0, slDigits.length - 1),
+              scalar: slPct + '% V · ' + sl.regimeLabel,
+              hint: '∫A dz = ' + sl.sweptV.toFixed(2) + ' / ' + sl.totalV.toFixed(2) + ' · rem ' + sl.remV.toFixed(2)
+            }
+          : {
+              symbol: 'R' + bw.widthBits,
+              digits: bw.hex,
+              lockedCount: lockedNibbles,
+              activeIdx: nibIdx,
+              scalar: 'V = ' + vc.V.toFixed(3),
+              hint: 'Origin 0 ↔ ∞ · 0x' + seed.activeNibble.hex
+            }
+      },
+      {
+        id: 'lockV',
+        clef: 'Lock V',
+        label: 'Lock V',
+        role: 'Isochoric Invariant',
+        formulaText: 'R³ − r³ = ' + r0Lock.toFixed(2) + '³   (dR/dr = η²)',
+        parts: { kind: 'lockV', R0: r0Lock.toFixed(2), eta2: (vc.eta * vc.eta).toFixed(3), dV: vc.dynamics.dVOverV.toFixed(2) },
+        stream: {
+          symbol: 'R' + bw.widthBits,
+          digits: bw.hex,
+          lockedCount: lockedNibbles,
+          activeIdx: nibIdx,
+          scalar: 'η² = ' + (vc.eta * vc.eta).toFixed(3),
+          hint: 'V̇/V = 0 · Conserved Staff'
+        }
+      },
+      {
+        id: 'conj',
+        clef: 'P̄',
+        label: 'P̄ Conj',
+        role: 'Real Trace · xⁿ ± x⁻ⁿ',
+        formulaText: '½(P + P̄) = Re(P)   [xⁿ + x̄ⁿ]',
+        parts: { kind: 'conj', re: phPt.x.toFixed(3), sym: 'xⁿ + x̄ⁿ' },
+        stream: {
+          symbol: 'P̄',
+          digits: bw.twins.conjP,
+          lockedCount: lockedNibbles,
+          activeIdx: nibIdx,
+          scalar: 'Re = ' + phPt.x.toFixed(3),
+          hint: 'Mirror Trace · Palindrome'
+        }
+      },
+      {
+        id: 'null',
+        clef: '−P',
+        label: '−P Null',
+        role: 'Antipodal Cancellation',
+        formulaText: 'P + (−P) = 0   [P + (~P + 1) = 0]',
+        parts: { kind: 'null', anti: bw.twins.antiP.slice(0, 8) },
+        stream: {
+          symbol: '0',
+          digits: bw.twins.nullSumHex,
+          lockedCount: bw.nibbles,
+          activeIdx: nibIdx,
+          scalar: '−∞ dB',
+          hint: 'Exact Origin Null (+1 Bridge)'
+        }
+      },
+      {
+        id: 'selfSim',
+        clef: 'αᵈ',
+        label: 'αᵈ Lock',
+        role: 'Self-Similar 1 − ηᵈ = η',
+        formulaText: '1 − η^' + ss.dEff.toFixed(1) + ' = η   (α = ' + ss.lockSymbol + ')',
+        parts: { kind: 'selfSim', d: ss.dEff.toFixed(1), sym: ss.nearestAnchor.symbol, alpha: ss.alphaStar.toFixed(4), eta: ss.eta.toFixed(3) },
+        stream: {
+          symbol: ss.nearestAnchor.symbol,
+          digits: ssDigits,
+          lockedCount: ssLockedChars,
+          activeIdx: clamp(ssLockedChars - 1, 0, ssDigits.length - 1),
+          scalar: 'η = ' + ss.eta.toFixed(3),
+          hint: ss.nearestAnchor.name + ' · ' + ssCentsTxt
+        }
+      },
+      {
+        id: 'collapse',
+        clef: 'd=' + seed.dEff.toFixed(1),
+        label: 'd(λ)',
+        role: '3D V ⇄ 2D A ⇄ 1D R_W',
+        formulaText: 'V_' + seed.dEff.toFixed(2) + ' ⇄ R_' + bw.widthBits + '   (d = 3 − 2λ)',
+        parts: { kind: 'collapse', d: seed.dEff.toFixed(2), W: String(bw.widthBits), lam: seed.lambda.toFixed(2), kap: seed.kappa.toFixed(2) },
+        stream: {
+          symbol: 'R' + bw.widthBits,
+          digits: bw.hex,
+          lockedCount: collapseLockedChars,
+          activeIdx: nibIdx,
+          scalar: seed.kappa > 0.005 ? ('κ = ' + seed.kappa.toFixed(2)) : ('Δ = ' + seed.wallDelta.toFixed(2)),
+          hint: seed.radixLabel + ' · α*=' + ss.alphaStar.toFixed(3)
+        }
+      },
+      {
+        id: 'clef',
+        clef: stSpace.floorZoomActive
+          ? ('8^' + seed.sigma + '·T')
+          : ('8^' + seed.sigma),
+        label: '8^σ · T',
+        role: stSpace.floorZoomActive
+          ? ('State-Space Scale (Ξ = 2^σ·T · Φ=' + stSpace.radiancePotential.toFixed(2) + ')')
+          : 'Base-8 Sentinel Scale',
+        formulaText: stSpace.floorZoomActive
+          ? ('V_σ = 8^' + seed.sigma + '·V₀(R³ − r³) · Ξ = ' + stSpace.xiLabel)
+          : ('V_σ = 8^' + seed.sigma + ' · V₀(R³ − r³)'),
+        parts: {
+          kind: 'clef',
+          sigma: (seed.sigma >= 0 ? '+' : '') + seed.sigma,
+          R: seed.R.toFixed(2),
+          r: seed.rIn.toFixed(2),
+          hasT: stSpace.floorZoomActive,
+          T: stSpace.timeLabel,
+          xi: stSpace.xiLabel,
+          locked: stSpace.isObserverLocked && !stSpace.isIdle,
+          rad: stSpace.radiancePotential.toFixed(2),
+          regime: stSpace.regime
+        },
+        stream: stSpace.floorZoomActive
+          ? {
+              symbol: 'Ξ',
+              digits: (stSpace.isObserverLocked
+                ? '1.000000000000'
+                : (Number.isFinite(stSpace.xi) && stSpace.xi >= 1e-4 && stSpace.xi < 1e6
+                  ? stSpace.xi.toFixed(8)
+                  : ('2^' + (stSpace.log2Xi >= 0 ? '+' : '−') + Math.abs(stSpace.log2Xi).toFixed(2)))),
+              lockedCount: stSpace.isObserverLocked ? 12 : clamp(Math.round((1 - Math.min(1, Math.abs(stSpace.log2Xi) / 12)) * 10), 2, 10),
+              activeIdx: nibIdx % 10,
+              scalar: stSpace.isObserverLocked
+                ? ('T=' + stSpace.timeLabel + ' · LOCK ★')
+                : ('T=' + stSpace.timeLabel + ' · Φ' + stSpace.radiancePotential.toFixed(2)),
+              hint: 'log₂Ξ = ' + stSpace.sigma + (stSpace.log2T >= 0 ? '+' : '') + stSpace.log2T.toFixed(2) + ' · ' + stSpace.regime
+            }
+          : {
+              symbol: 'π',
+              digits: '3.14159274',
+              lockedCount: 10,
+              activeIdx: nibIdx % 10,
+              scalar: piHex,
+              hint: 'R·2^' + seed.sigma + ' · V·8^' + seed.sigma + ' · Φ=' + stSpace.radiancePotential.toFixed(2)
+            }
+      },
+      {
+        id: 'delta',
+        clef: (med.tankActive && !opts.foldPreview) ? 's=−γ+iω' : 'δ↔∞',
+        label: 'δ ↔ ∞',
+        role: (med.tankActive && !opts.foldPreview)
+          ? (med.meshActive ? 'Fluid Tank + Conductive Mesh' : 'Eikonal Fluid Medium (s = −γ + iω)')
+          : (med.meshActive ? 'Conductive Surface Tension (½uᵀLu)' : 'Dirac Origin ↔ Horizon'),
+        formulaText: (med.tankActive && !opts.foldPreview)
+          ? ('s = −' + med.gamma.toFixed(3) + ' + i' + med.omegaDamped.toFixed(2) + '   (Q = ' + qText + ')')
+          : 'δ₀ ⇄ ∞   (Δₓ · ½uᵀLu)',
+        parts: {
+          kind: 'delta',
+          peak: '0x' + bw.grayPeakVal.toString(16).toUpperCase(),
+          idx: String(bw.grayPeakIdx),
+          dirE: dirE.toFixed(2),
+          mesh: med.meshActive,
+          tank: med.tankActive && !opts.foldPreview,
+          gamma: med.gamma.toFixed(3),
+          omega: med.omegaDamped.toFixed(2),
+          Q: qText,
+          overdamped: med.overdamped,
+          wavefolding: med.wavefolding,
+          peakAbs: med.peakAbs.toFixed(2)
+        },
+        stream: deltaStream
+      }
+    ];
+
+    // Automatic "Fewest Accidentals" Musical Key-Change Selector
+    var autoKeyId = 'V3';
+    if (seed.lambda > 0.02 || seed.kappa > 0.02) autoKeyId = 'collapse';
+    else if (ss.isLocked && seed.rIn > 0.05) autoKeyId = 'selfSim';
+    else if (state.lockVolume) autoKeyId = 'lockV';
+    else if (seed.sigma !== 0 || stSpace.floorZoomActive) autoKeyId = 'clef';
+    else if (opts.foldPreview || med.tankActive || med.meshActive) autoKeyId = 'delta';
+    else if (sl.active) autoKeyId = 'V3';
+    else if (toggles.strobeN) autoKeyId = 'delta';
+    else if (twinMode === 'conjugate') autoKeyId = 'conj';
+    else if (twinMode === 'antipodal') autoKeyId = 'null';
+
+    var requested = (opts.pinnedKey && opts.pinnedKey !== 'auto') ? String(opts.pinnedKey) : autoKeyId;
+    var activeKey = keys[0];
+    for (var ki = 0; ki < keys.length; ki++) {
+      if (keys[ki].id === requested) { activeKey = keys[ki]; break; }
+    }
+    var isAuto = (!opts.pinnedKey || opts.pinnedKey === 'auto');
+
+    return {
+      isAuto: isAuto,
+      autoKeyId: autoKeyId,
+      activeKeyId: activeKey.id,
+      activeKey: activeKey,
+      keys: keys,
+      selfSimilar: ss,
+      medium: med,
+      stateSpace: stSpace,
+      slice: sl,
+      seed: seed
     };
   }
 
@@ -4361,6 +6296,8 @@
       sentinelOctalDecomp: sentinelOctalDecomp,
       cubeLatticeCheck: cubeLatticeCheck,
       modularZoomPhase: modularZoomPhase,
+      fmtStateSpaceTime: fmtStateSpaceTime,
+      stateSpaceScale: stateSpaceScale,
       parallelVesselBus: parallelVesselBus,
       bitwiseNotNullBridge: bitwiseNotNullBridge,
       tunerReadout: tunerReadout,
@@ -4381,6 +6318,21 @@
       shellMultipoleTransfer: shellMultipoleTransfer,
       createSphericalWireframeGraph: createSphericalWireframeGraph,
       conductiveMeshFrame: conductiveMeshFrame,
+      solveThroatLockVR: solveThroatLockVR,
+      throatCalculus: throatCalculus,
+      bitwaveCompactSaw: bitwaveCompactSaw,
+      createWormholeWindchimeGraph: createWormholeWindchimeGraph,
+      windchimeStaffPotential: windchimeStaffPotential,
+      windchimeHarmonicSeries: windchimeHarmonicSeries,
+      windchimeStaffStreamline: windchimeStaffStreamline,
+      bitwaveSineHex: bitwaveSineHex,
+      bitwaveNaturalFoldHex: bitwaveNaturalFoldHex,
+      bitwaveSeedLadder: bitwaveSeedLadder,
+      bijectiveSeedState: bijectiveSeedState,
+      selfSimilarDimensionState: selfSimilarDimensionState,
+      mediumTimbreState: mediumTimbreState,
+      archimedesSliceState: archimedesSliceState,
+      gestaltMonadScore: gestaltMonadScore,
       cavityCollapseProfile: cavityCollapseProfile,
       fourBitLockInYaw: fourBitLockInYaw,
       twinOf: twinOf,

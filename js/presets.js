@@ -169,6 +169,44 @@
       params: null,
       hints: null,
       note: 'Free modular patch bay — write any x(t), y(t), z(t) expression using u, r, rIn, K, a, b, weierstrass, morlet, fourierSquare, sin, cos, etc.'
+    },
+    {
+      name: 'Supergolden_Oscillation — 8^+32 · T ↔ ψ Self-Similar Breather',
+      group: 'State-Space & Modulated Patches',
+      formulas: {
+        x: 'rIn*(0.62+0.32*cos(TAU*m*t+phase))*cos(TAU*n*t)',
+        y: 'rIn*0.32*sin(TAU*m*t+phase)',
+        z: 'rIn*(0.62+0.32*cos(TAU*m*t+phase))*sin(TAU*n*t)'
+      },
+      params: { r: 1.52, rIn: 1.35, amp: 1, f: 1, n: 3, m: 5, k: 1, K: 6, orderN: 19, a: 0.5, b: 3, phaseDeg: 0 },
+      stateSpace: { sentinelOctave: 32, floorTimeOct: -32, xiLock: true, floorZoomLog: 0.7295 },
+      hints: {
+        sliceGrid: false,
+        cutaway: false,
+        surface: false,
+        wireframe: false,
+        conductiveMesh: true,
+        grid: true,
+        axes: false,
+        radiusVec: false,
+        realTrace: false,
+        magnifier: false,
+        fourBitOrbit: false,
+        resonanceMode: true,
+        seedFormula: true,
+        strobeN: false,
+        twinMode: 'antipodal'
+      },
+      mod: {
+        clockMode: 'playT',
+        routes: [
+          { src: 'tap_bitwave', dst: 'r',   op: 'linear', depth: 1.0, enabled: true },
+          { src: 'tap_bitwave', dst: 'n',   op: 'linear', depth: 1.0, enabled: true },
+          { src: 'tap_eta2',    dst: 'rIn', op: 'linear', depth: 1.0, enabled: true },
+          { src: 'tap_detune',  dst: 'm',   op: 'linear', depth: 1.0, enabled: true }
+        ]
+      },
+      note: 'Supergolden_Oscillation: 8^+32 Observer-Locked (Ξ = 1.00×, T = 466ps) Conductive Mesh torus breather. BitWave Reg drives Outer R & Ratio n while the Lock-V Jacobian (η²) feeds Cavity r and Tuner Δ¢ steers Ratio m — sweeping the maximized cavity right onto Supergolden ψ (1 − η³ = η, α ≈ 1.4656) at every apex!'
     }
   ];
 

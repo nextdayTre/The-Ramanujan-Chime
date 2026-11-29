@@ -5,6 +5,13 @@ An interactive **3D spatial-synth visualizer and IEEE-754 `float32` mathematical
 > **Core Mental Model (Audio DSP ↔ Geometry):**
 > *The radius of the sphere is the sine wave.* A constant hollow sphere $V = \frac{4}{3}\pi(R^3 - r^3)$ acts as an unchanging 3D carrier vessel while internal harmonic states—2D $f(x)/x$ slices, 4-bit binary palindrome orbits, 3D analytic wavelets, Lissajous knots, and discrete order-$N$ cyclic groups—evolve inside its shell and cavity.
 
+> **Design Philosophy — The Gestalt Monad & Musical Key-Changes:**
+> Expressions in The Ramanujan Chime aim for **radical constant visual density**: one clean, motionless form whose active dial or exponent ticks quietly in place (like the upper index incrementing above Ramanujan's $1/\pi$ series while converged digits glow underneath, or Lucas prime roots $\sqrt{L_n} = \sqrt{\varphi^n \pm \varphi^{-n}}$ holding fixed visual weight).
+>
+> - **Origin $0 \leftrightarrow \infty$ (Dirac $\delta$ Duality):** Just as an audio impulse $\delta_0$ is total locality in time yet flat infinity in spectrum ($\mathcal{F}\{\delta_0\} = 1$), the Origin and Point at Infinity are interchangeable poles of one continuum. Scale ($\sigma$), Collapse ($\lambda$), Time-Zoom ($\zeta$), Twins ($P / \bar{P} / -P / \sim P$), and BitWave registers ($R_W$) are simply rotated lenses on the same monad.
+> - **Score a Key-Change Instead of Accidentals:** Just as a musical arranger writes a 4-measure key change rather than cluttering every note with accidentals, the toggleable **`Σ Seed` (`E`)** Gestalt Monad automatically shifts into whichever equivalent key expresses the current passage most cleanly (`V₃`, `Lock V`, `P̄`, `−P`, `αᵈ`, `d(λ)`, `8^σ`, or `δ ↔ ∞`) instead of stacking telemetry boxes.
+> - **Dimensional Self-Similarity ($1 - \eta^d = \eta$):** Sweeping Collapse $d = 3 - 2\lambda$ glides continuously through **Supergolden $\psi \approx 1.4656$** ($d=3$, 662¢), **Golden $\varphi \approx 1.6180$** ($d=2$, 833¢), and the **Octave $2:1$** ($d=1$, BitWave $W \to W/2$ fold), where vessel fraction equals linear ratio and $V_{\text{cavity}}/V_{\text{shell}} = \eta^{d-1}$ equals the exact `Lock V` Jacobian.
+
 ---
 
 ## Quick Start
@@ -115,15 +122,22 @@ Located at the top of the left Synth Rack, modeled after hardware/VST synthesize
 | Key | Action |
 | :--- | :--- |
 | `Space` | Play / Pause oscillator transport |
-| `1` `2` `3` `4` | Switch bottom Studio Dock tabs (*Scopes*, *Harmonics & Ramanujan*, *Frobenius & Hasse*, *Float32 Bit Lab*) |
+| `1` – `7` | Switch bottom Studio Dock tabs (*Scopes*, *Harmonics & Ramanujan*, *Frobenius & Hasse*, *Float32 Bit Lab*, *Mod & Logic*, *Floor WT*, *Agent*) |
+| `E` | Toggle the **Gestalt Monad (`Σ Seed`)** score overlay (hidden by default; click Monad to unfold interchangeable keys & 5-rung Chime `↔` BitWave closure) |
 | `Alt+1` `Alt+2` `Alt+3` | Jump directly to Sphere Slot **A**, **B**, or **C** |
 | `[` / `]` | Cycle backward / forward through Sphere Slots **A ↔ B ↔ C** |
 | `B` | Toggle **Four-Bit Orbit (`1000 ↔ 0001` Palindrome & Quadray Sphere)** |
+| `R` | Toggle **Dual-Sphere Coupled Modal Resonance & Archimedes Axial Slice** |
+| `W` | Toggle **Cutaway Floor 3D Wavetable / MiniMeters Spectrogram / Viscoelastic Tank** |
+| `K` | Toggle **Graph Laplacian Conductive Wireframe Mesh** (`Shift+Click` sphere to ping 3D waves) |
+| `V` | Toggle **Harmor Void** luminous-green-on-black palette |
 | `G` | Toggle **Ghost** reference trajectory overlay across 3D & 2D scopes |
 | `C` | Toggle **Cutaway Shell** ($V = \frac{4}{3}\pi(R^3 - r^3)$ cross-section) |
 | `N` | Toggle **Discrete Order $N$ Strobe** |
 | `Z` | Toggle **Circular `float32` Zoom Lens** |
 | `F` | Snap 3D camera straight onto the internal **Front 2D $f(x)$** slice plane |
+| `M` / `T` | Toggle **Multi-Chime Rack** (`M`) or **Theatre Mode** (`T`) |
+| `\` / `` ` `` | Collapse or expand the **Left Synth Rack** (`\`) or **Bottom Dock** (`` ` ``) |
 | `Double-click slider` | Reset any parameter slider to its preset default |
 
 ---
@@ -132,20 +146,25 @@ Located at the top of the left Synth Rack, modeled after hardware/VST synthesize
 
 ```text
 Ramanujan Sphere/
-├── index.html              # Zero-scroll 100dvh studio shell (Synth Rack + 3D Stage + 4-Tab Dock)
+├── index.html              # Zero-scroll 100dvh studio shell (Synth Rack + 3D Stage + 7-Tab Dock)
 ├── HARMONY_ENGINE.md       # Mathematical & DSP derivations (Phasors, Morlet, Frobenius, 4-Bit Orbit, Float32)
-├── README.md               # Quick start, mathematical pillars, preset catalog, and keyboard shortcuts
+├── README.md               # Quick start, Gestalt Monad philosophy, pillars, presets & shortcuts
 ├── docs/
 │   ├── ARCHITECTURE.md     # Module boundaries, Float32 contract, and bloat-free extension guide
-│   ├── VESSEL-CALCULUS.md  # Foundational paper: derivatives, multitudes, RX 11 time-zoom & parallel bus of V
+│   ├── VESSEL-CALCULUS.md  # Foundational paper: derivatives, multitudes, RX 11 time-zoom, BitWave & Gestalt Monad
 │   ├── 4bitOrbit.png       # Reference diagram: Front f(x) view of the 1000 (8) ↔ 0001 (1) orbit
 │   └── 4bitOrbitTop.png    # Reference diagram: Top XZ view with 1111/F apex and 8 ↔ 1 equatorial orbit
 ├── css/
-│   └── styles.css          # Dark hardware-synth theme & CSS custom properties
+│   └── styles.css          # Dark hardware-synth & Harmor Void themes
 ├── js/
-│   ├── engine.js           # Single Source of Truth IEEE-754 float32 math, 4-Bit Orbit & BigInt Frobenius core
+│   ├── engine.js           # Single Source of Truth IEEE-754 float32 math, Vessel Calculus & Gestalt Monad core
 │   ├── presets.js          # Curated 2D/3D spatial-synth, 4-Bit Orbit, fractal, wavelet & finite-field patches
-│   ├── scene3d.js          # Three.js Hollow Sphere, 2D z=0 slice, 4-Bit Orbit/Quadray, twins, ghost & Order N
+│   ├── scene3d.js          # Three.js Hollow Sphere, 2D slice, 4-Bit Orbit, Conductive Mesh, Collapse & Floor WT
+│   ├── seed-formula.js     # Toggleable constant-density Gestalt Monad score & paired Chime ↔ BitWave dual sheet
+│   ├── mod-matrix.js       # Multi-LFO & geometric entanglement routing matrix (Tab 5 · Mod & Logic)
+│   ├── bitwave-feed.js     # Live BitWave register ingest/broadcast & monotone-cubic spline engine
+│   ├── floor-view.js       # 3D Floor Wavetable, MiniMeters Spectrogram & Viscoelastic Tank view (Tab 6)
+│   ├── chime-rack.js       # Multi-Chime Front f(x) Rack & Parallel Perspective Master Bus
 │   ├── magnifier2d.js      # Circular 4x–256x float32 re-sampling fractal/harmonic zoom lens
 │   ├── lissajous2d.js      # 2D XY quadrature scope with offscreen cache, phosphor trail & strobe
 │   ├── timeseries.js       # Dual-channel x(t) & y(t) oscilloscope with ±R / ±r rails & ghost trace

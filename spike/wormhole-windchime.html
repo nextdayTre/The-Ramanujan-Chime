@@ -1,0 +1,1529 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Stage 5D Spike — The Harmonic Staff F_n(w): Wormhole Windchime &amp; V &minus; NOT(Voice)</title>
+<style>
+  :root {
+    --bg: #05080d;
+    --panel: #0b1018;
+    --panel2: #0f1622;
+    --line: rgba(130, 175, 195, 0.14);
+    --line2: rgba(130, 175, 195, 0.28);
+    --text: #e6eff8;
+    --muted: #8296ad;
+    --cyan: #4df3dd;
+    --emerald: #6ee7a0;
+    --gold: #ffd166;
+    --coral: #ff6276;
+    --blue: #5aa9ff;
+    --mono: "Cascadia Code", Consolas, ui-monospace, monospace;
+    --sans: "Segoe UI", system-ui, sans-serif;
+  }
+  body.harmor-void {
+    --bg: #000000;
+    --panel: #030705;
+    --panel2: #060d08;
+    --line: rgba(0, 255, 102, 0.16);
+    --line2: rgba(0, 255, 102, 0.34);
+    --text: #d8ffe6;
+    --muted: #6eb889;
+    --cyan: #00ff66;
+    --emerald: #39ff14;
+    --coral: #39ff14;
+    --blue: #7affad;
+  }
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0;
+    height: 100%;
+    background: var(--bg);
+    color: var(--text);
+    font-family: var(--sans);
+    overflow: hidden;
+  }
+  .mono { font-family: var(--mono); }
+  .app { display: flex; flex-direction: column; height: 100dvh; }
+  .topbar {
+    flex: 0 0 auto;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 8px 14px;
+    background: var(--panel);
+    border-bottom: 1px solid var(--line);
+  }
+  .brand { display: flex; align-items: baseline; gap: 9px; min-width: 0; }
+  .brand h1 { margin: 0; font-size: 13.5px; font-weight: 700; letter-spacing: 0.03em; white-space: nowrap; }
+  .badge {
+    font-size: 10px;
+    padding: 2px 7px;
+    border-radius: 4px;
+    color: var(--emerald);
+    background: rgba(110, 231, 160, 0.10);
+    border: 1px solid rgba(110, 231, 160, 0.36);
+    white-space: nowrap;
+  }
+  .premise { font-size: 11px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .top-actions { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+  .pill {
+    appearance: none;
+    background: rgba(255,255,255,0.035);
+    border: 1px solid var(--line2);
+    color: var(--muted);
+    font-family: var(--mono);
+    font-size: 10.5px;
+    padding: 4px 8px;
+    border-radius: 5px;
+    cursor: pointer;
+    transition: all 0.14s ease;
+    text-decoration: none;
+  }
+  .pill:hover { color: var(--text); border-color: var(--cyan); }
+  .pill.active {
+    color: var(--emerald);
+    background: rgba(110, 231, 160, 0.15);
+    border-color: rgba(110, 231, 160, 0.62);
+    font-weight: 600;
+  }
+  .pill.gold.active {
+    color: var(--gold);
+    background: rgba(255, 209, 102, 0.15);
+    border-color: rgba(255, 209, 102, 0.62);
+  }
+
+  .main {
+    flex: 1 1 auto;
+    min-height: 0;
+    display: grid;
+    grid-template-columns: 296px 1.38fr 0.92fr;
+    gap: 10px;
+    padding: 10px 12px;
+  }
+  .card {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    background: var(--panel);
+    border: 1px solid var(--line);
+    border-radius: 9px;
+    overflow: hidden;
+  }
+  .card-head {
+    flex: 0 0 auto;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 7px 10px;
+    background: var(--panel2);
+    border-bottom: 1px solid var(--line);
+  }
+  .kicker {
+    font-size: 10.5px;
+    font-weight: 700;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--cyan);
+  }
+  .tag {
+    font-size: 10px;
+    padding: 1px 6px;
+    border-radius: 4px;
+    color: var(--emerald);
+    background: rgba(110, 231, 160, 0.12);
+    border: 1px solid rgba(110, 231, 160, 0.40);
+    white-space: nowrap;
+  }
+  .tag.peak {
+    color: var(--gold);
+    background: rgba(255, 209, 102, 0.16);
+    border-color: rgba(255, 209, 102, 0.60);
+  }
+  .controls {
+    flex: 1 1 auto;
+    overflow-y: auto;
+    padding: 10px;
+    display: flex;
+    flex-direction: column;
+    gap: 9px;
+  }
+  .sec-title {
+    font-size: 9.5px;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--muted);
+    border-bottom: 1px solid var(--line);
+    padding-bottom: 3px;
+  }
+  .field { display: flex; flex-direction: column; gap: 3px; }
+  .field-head { display: flex; justify-content: space-between; font-size: 11px; }
+  .field-head span { color: var(--muted); }
+  .field-head b { color: var(--text); }
+  input[type="range"] { width: 100%; accent-color: var(--emerald); cursor: pointer; }
+  .btn-row { display: flex; flex-wrap: wrap; gap: 4px; }
+  .btn-row .pill { flex: 1 1 auto; text-align: center; padding: 3px 5px; font-size: 10px; }
+
+  .stage-box {
+    flex: 1 1 auto;
+    min-height: 0;
+    position: relative;
+    background: radial-gradient(circle at 50% 48%, #0a1418 0%, var(--bg) 74%);
+    overflow: hidden;
+  }
+  body.harmor-void .stage-box { background: #000000; }
+  #stage3d { width: 100%; height: 100%; cursor: grab; }
+  #stage3d:active { cursor: grabbing; }
+  .cam-strip {
+    position: absolute;
+    right: 10px;
+    top: 8px;
+    display: flex;
+    gap: 4px;
+    z-index: 5;
+  }
+  .cam-strip .pill {
+    background: rgba(5, 8, 13, 0.80);
+    font-size: 9.5px;
+    padding: 3px 7px;
+  }
+  .formula-ribbon {
+    position: absolute;
+    left: 50%;
+    bottom: 10px;
+    transform: translateX(-50%);
+    pointer-events: none;
+    font-size: 12px;
+    letter-spacing: 0.03em;
+    color: rgba(230, 245, 240, 0.90);
+    background: rgba(5, 8, 13, 0.72);
+    border: 1px solid var(--line);
+    border-radius: 999px;
+    padding: 4px 14px;
+    white-space: nowrap;
+  }
+  .voice-badge {
+    position: absolute;
+    left: 10px;
+    top: 8px;
+    pointer-events: none;
+    font-size: 10px;
+    color: var(--gold);
+    background: rgba(5, 8, 13, 0.78);
+    border: 1px solid rgba(255, 209, 102, 0.34);
+    border-radius: 5px;
+    padding: 3px 8px;
+  }
+  .webgl-fallback {
+    position: absolute;
+    inset: 0;
+    display: none;
+    align-items: center;
+    justify-content: center;
+    text-align: center;
+    padding: 20px;
+    font-size: 12px;
+    color: var(--muted);
+    background: var(--bg);
+  }
+
+  .scope-stack {
+    flex: 1 1 auto;
+    min-height: 0;
+    display: grid;
+    grid-template-rows: 1.05fr 0.95fr;
+    gap: 1px;
+    background: var(--line);
+  }
+  .scope-cell {
+    position: relative;
+    background: var(--bg);
+    min-height: 0;
+  }
+  .scope-cell canvas { width: 100%; height: 100%; display: block; }
+  .scope-lbl {
+    position: absolute;
+    left: 10px;
+    top: 7px;
+    font-size: 9.8px;
+    color: var(--muted);
+    pointer-events: none;
+    background: rgba(5, 8, 13, 0.78);
+    padding: 2px 6px;
+    border-radius: 4px;
+    border: 1px solid var(--line);
+  }
+
+  .telemetry-bar {
+    flex: 0 0 auto;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 8px;
+    padding: 6px 12px;
+    background: var(--panel2);
+    border-top: 1px solid var(--line);
+    font-size: 10.5px;
+    color: var(--muted);
+  }
+  .telemetry-bar b { color: var(--text); }
+  .telemetry-bar .hl-green { color: var(--emerald); }
+  .telemetry-bar .hl-gold { color: var(--gold); }
+  .telemetry-bar .hl-cyan { color: var(--cyan); }
+
+  .hint-note {
+    font-size: 10px;
+    color: var(--muted);
+    line-height: 1.48;
+    background: rgba(110, 231, 160, 0.04);
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    padding: 7px 8px;
+  }
+  @media (max-width: 1120px) {
+    .main { grid-template-columns: 270px 1fr; grid-template-rows: 1.15fr 0.85fr; }
+    .controls-card { grid-row: span 2; }
+  }
+</style>
+</head>
+<body>
+<div class="app">
+  <header class="topbar">
+    <div class="brand">
+      <h1>The Harmonic Staff F<sub>n</sub>(w) &middot; Wormhole Windchime</h1>
+      <span class="badge mono">F<sub>n</sub>(w) = ln((w<sup>n</sup>&minus;a<sup>n</sup>)/(w<sup>n</sup>+a<sup>n</sup>)) &middot; SOLO = V &minus; NOT(Voice)</span>
+      <span class="premise">One analytic complex potential &mdash; antipodal null, radial inversion &amp; odd-harmonic voices for free</span>
+    </div>
+    <div class="top-actions">
+      <button type="button" id="btnPlay" class="pill active">&#9654; Flow</button>
+      <button type="button" id="btnBreath" class="pill gold active">Rubato Breath</button>
+      <button type="button" id="btnOrbit" class="pill active">Slow Orbit</button>
+      <button type="button" id="btnSphere" class="pill">Napkin Sphere</button>
+      <button type="button" id="btnBow" class="pill">4-Bit Bow</button>
+      <button type="button" id="btnHarmor" class="pill">Harmor Void</button>
+      <a href="violin-bow-collapse.html" class="pill">&larr; Bow Collapse</a>
+      <a href="../index.html" class="pill">&larr; Main Chime</a>
+    </div>
+  </header>
+
+  <main class="main">
+    <!-- Left Musical Staff Controls -->
+    <section class="card controls-card">
+      <div class="card-head">
+        <span class="kicker">The Staff &ldquo;V&rdquo; &mdash; Musical Controls</span>
+        <button type="button" id="btnLockV" class="pill gold active">Lock V (H)</button>
+      </div>
+      <div class="controls">
+        <div class="sec-title mono">Key &amp; Symmetry (2n Alternating Throats)</div>
+        <div class="btn-row" role="group" aria-label="Symmetry order n">
+          <button type="button" class="pill sym-btn" data-n="1">2 Antipodal</button>
+          <button type="button" class="pill sym-btn" data-n="2">4 Quadray</button>
+          <button type="button" class="pill sym-btn active" data-n="3">6 Hex Chime</button>
+          <button type="button" class="pill sym-btn" data-n="4">8 Octal</button>
+        </div>
+
+        <div class="sec-title mono">Instrumentation &mdash; SOLO = V &minus; &mu;&middot;NOT(Voice)</div>
+        <div class="btn-row" role="group" aria-label="Voice isolation mode">
+          <button type="button" class="pill vox-btn active" data-vox="all">Full Staff V</button>
+          <button type="button" class="pill vox-btn" data-vox="solo0">Solo Pipe 1</button>
+          <button type="button" class="pill vox-btn" data-vox="pair0">Dipole Pair</button>
+          <button type="button" class="pill vox-btn" data-vox="posChoir">+ Choir</button>
+          <button type="button" class="pill vox-btn" data-vox="harmonic">Overtone m</button>
+        </div>
+        <div class="field">
+          <div class="field-head"><span>Subtract NOT(Voice) &mu;</span><b id="outSolo" class="mono">0.00 (Full V)</b></div>
+          <input type="range" id="slSolo" min="0" max="1" step="0.01" value="0.00" />
+        </div>
+        <div class="field" id="harmField" style="display:none">
+          <div class="field-head"><span>Ramanujan Odd Harmonic m</span><b id="outHarmM" class="mono">m=0 (order 3)</b></div>
+          <input type="range" id="slHarmM" min="0" max="4" step="1" value="0" />
+        </div>
+
+        <div class="sec-title mono">Dynamics &amp; Breath &mdash; V = (4/3)&pi;(R&sup2;&minus;r<sub>0</sub>&sup2;)<sup>3/2</sup></div>
+        <div class="field">
+          <div class="field-head"><span>Carrier Radius R</span><b id="outR" class="mono">1.00</b></div>
+          <input type="range" id="slR" min="0.65" max="1.65" step="0.01" value="1.00" />
+        </div>
+        <div class="field">
+          <div class="field-head"><span>Throat Ring &eta; = r<sub>0</sub>/R</span><b id="outEta" class="mono">0.707 (&minus;3dB)</b></div>
+          <input type="range" id="slEta" min="0.25" max="0.88" step="0.005" value="0.707" />
+        </div>
+        <div class="btn-row">
+          <button type="button" class="pill snap-btn" data-eta="0.45">pp .45</button>
+          <button type="button" class="pill snap-btn gold active" data-eta="0.7071">mf &minus;3dB</button>
+          <button type="button" class="pill snap-btn" data-eta="0.82">ff .82</button>
+        </div>
+
+        <div class="sec-title mono">Tempo, BitWave Phrasing &amp; Collapse (&lambda;)</div>
+        <div class="field">
+          <div class="field-head"><span>Tempo / Stream Flow &omega;</span><b id="outTempo" class="mono">1.00&times;</b></div>
+          <input type="range" id="slTempo" min="0.1" max="2.5" step="0.05" value="1.00" />
+        </div>
+        <div class="btn-row" role="group" aria-label="BitWave phrasing">
+          <button type="button" class="pill bw-btn active" data-bw="compact">W(N/2) Saw</button>
+          <button type="button" class="pill bw-btn" data-bw="sine">Sine W(N)</button>
+          <button type="button" class="pill bw-btn" data-bw="pure">Pure Flow</button>
+        </div>
+        <div class="field">
+          <div class="field-head"><span>Collapse &lambda; (3D Staff &rarr; 2D Score)</span><b id="outLambda" class="mono">0.00</b></div>
+          <input type="range" id="slLambda" min="0" max="1" step="0.01" value="0.00" />
+        </div>
+
+        <div class="hint-note">
+          <b>Free Identities of One Seed:</b> The entire 3D sheet, flared throats, streamlines &amp; bottom mirror come from <code>F<sub>n</sub>(w)=ln((w<sup>n</sup>&minus;a<sup>n</sup>)/(w<sup>n</sup>+a<sup>n</sup>))</code>. Pick <b>Solo Pipe 1</b> or <b>+ Choir</b> and sweep <b>Subtract NOT(Voice) &mu;</b> from <code>0 &rarr; 1</code> to watch the complement dissolve into a ghost while the solo rings out &mdash; or click <b>+X (0001)</b> to view the <code>W(N)&rarr;W(N/2)</code> sawtooth spine!
+        </div>
+      </div>
+    </section>
+
+    <!-- Center: Liquid Analytic 3D Wormhole Windchime -->
+    <section class="card">
+      <div class="card-head">
+        <span class="kicker">Analytic Conformal Windchime &mdash; Dual Sheets &amp; Closed Flux Loops</span>
+        <span id="peakTag" class="tag peak mono">&starf; &minus;3 dB PIPE PARITY (1:1)</span>
+      </div>
+      <div class="stage-box">
+        <div id="stage3d"></div>
+        <div class="voice-badge mono" id="voiceBadge">STAFF V &middot; ALL 6 VOICES</div>
+        <div class="cam-strip">
+          <button type="button" class="pill cam-btn active" data-cam="chime">Chime</button>
+          <button type="button" class="pill cam-btn gold" data-cam="pov0001">+X (0001)</button>
+          <button type="button" class="pill cam-btn" data-cam="top">Top &Phi;+i&Psi;</button>
+          <button type="button" class="pill cam-btn" data-cam="front">Front XY</button>
+        </div>
+        <div class="formula-ribbon mono" id="formulaRibbon">
+          &oint; E&middot;dA = &plusmn;4&pi;q &nbsp;&middot;&nbsp; F<sub>3</sub>(w) = &minus;2 &Sigma; (a/w)<sup>3(2m+1)</sup>/(2m+1)
+        </div>
+        <div class="webgl-fallback mono" id="webglFallback">WebGL unavailable in headless mode &mdash; Staff Score &amp; Conformal Map remain active.</div>
+      </div>
+    </section>
+
+    <!-- Right: 2 Clean Musical & Conformal Scopes -->
+    <section class="card">
+      <div class="card-head">
+        <span class="kicker">Score &amp; Conformal Plane (&Phi; + i&Psi;)</span>
+        <span id="corrTag" class="tag mono">PoV r = 0.981</span>
+      </div>
+      <div class="scope-stack">
+        <div class="scope-cell">
+          <span class="scope-lbl mono">The Staff Score (t<sub>0</sub>..t<sub>n</sub>): SOLO = V &minus; &mu;&middot;NOT(Voice) &amp; Ramanujan Odd Harmonics</span>
+          <canvas id="staffCanvas"></canvas>
+        </div>
+        <div class="scope-cell">
+          <span class="scope-lbl mono">Conformal Sheet &Phi;+i&Psi; &middot; Free Mirror F(a&sup2;/w) = F(w)+i&pi; &amp; Antipodal F(we<sup>i&pi;/n</sup>)=&minus;F</span>
+          <canvas id="conformalCanvas"></canvas>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="telemetry-bar mono">
+    <span>V<sub>throat</sub> <b id="telV" class="hl-cyan">1.481</b> &middot; H <b id="telH" class="hl-gold">0.707</b></span>
+    <span>&eta; <b id="telEta">0.707</b> &middot; A<sub>pipe</sub>/4&pi;R&sup2; <b id="telParity" class="hl-gold">50.0% (&minus;3.01 dB)</b></span>
+    <span>Series err <b id="telSeriesErr" class="hl-green">0.0001</b> &middot; Harmonics <b id="telHarmList">3, 9, 15, 21</b></span>
+    <span>Antipodal |F+F<sub>&minus;</sub>| <b id="telAntiNull" class="hl-cyan">0.000</b> &middot; Inversion |&Phi;(a&sup2;/w)&minus;&Phi;(w)| <b id="telInvErr" class="hl-green">0.000</b></span>
+  </footer>
+</div>
+
+<script src="../vendor/three.min.js"></script>
+<script src="../vendor/OrbitControls.js"></script>
+<script src="../js/engine.js"></script>
+<script>
+(function () {
+  'use strict';
+
+  var Engine = window.Harmony.engine;
+  var qs = new URLSearchParams(window.location.search);
+  var $ = function (id) { return document.getElementById(id); };
+
+  var ui = {
+    playing: qs.get('static') !== '1',
+    breath: qs.get('static') !== '1' && qs.get('breath') !== '0',
+    autoOrbit: qs.get('static') !== '1' && qs.get('orbit') !== '0',
+    n: Engine.clamp(parseInt(qs.get('n') || '3', 10) || 3, 1, 4), // 2n throats (3 => 6 Hex Windchime)
+    r: parseFloat(qs.get('r') || '1.0') || 1.0,
+    eta: Engine.clamp(parseFloat(qs.get('eta') || '0.7071') || 0.7071, 0.25, 0.88),
+    lockV: qs.get('lockV') !== '0',
+    lockedH: Math.SQRT1_2,
+    voice: qs.get('voice') || 'all',
+    soloMix: qs.has('mu') ? Engine.clamp(parseFloat(qs.get('mu')), 0, 1) : 0.0,
+    harmonicM: Engine.clamp(parseInt(qs.get('m') || '0', 10) || 0, 0, 4),
+    tempo: parseFloat(qs.get('tempo') || '1.0') || 1.0,
+    bwMode: qs.get('bw') || 'compact',
+    lambda: qs.has('lambda') ? Engine.clamp(parseFloat(qs.get('lambda')), 0, 1) : 0.0,
+    showSphere: qs.get('sphere') === '1',
+    showBow: qs.get('bow') === '1',
+    harmor: qs.get('harmor') === '1',
+    cam: qs.get('cam') || 'chime',
+    playT: parseFloat(qs.get('t') || '0.18') || 0.18,
+    breathPhase: 0
+  };
+  ui.lockedH = ui.r * Math.sqrt(Math.max(0.04, 1 - ui.eta * ui.eta));
+  if (ui.harmor) document.body.classList.add('harmor-void');
+
+  var compactRef = Engine.bitwaveCompactSaw({ fullNibbles: 32, bins: 128 });
+  var sineRef = Engine.cavityCollapseProfile({ r: 1, rIn: 0.5 }, { hex: '8ADEFEDA85210125', lambda: 1, kappa: 0, bins: 128 });
+
+  function activePhraseWave() {
+    if (ui.bwMode === 'compact') return compactRef.compactWave;
+    if (ui.bwMode === 'sine') return sineRef.bitWave;
+    return null;
+  }
+
+  function mouthActiveWeight(k) {
+    var qk = (k % 2 === 0) ? 1 : -1;
+    var inV = (ui.voice === 'all')
+      || (ui.voice === 'solo0' && k === 0)
+      || (ui.voice === 'pair0' && (k === 0 || k === 1))
+      || (ui.voice === 'posChoir' && qk > 0)
+      || (ui.voice === 'harmonic');
+    return inV ? 1.0 : (1.0 - ui.soloMix);
+  }
+
+  function syncLabels() {
+    $('slR').value = ui.r.toFixed(2);
+    $('outR').textContent = ui.r.toFixed(2);
+    $('slEta').value = ui.eta.toFixed(3);
+    $('outEta').textContent = ui.eta.toFixed(3) + (Math.abs(ui.eta - Math.SQRT1_2) < 0.01 ? ' (−3dB ★)' : '');
+    $('slSolo').value = ui.soloMix.toFixed(2);
+    $('outSolo').textContent = ui.soloMix <= 0.01 ? '0.00 (Full V)' : (ui.soloMix >= 0.99 ? '1.00 (Pure Solo)' : (ui.soloMix.toFixed(2) + ' · V−μ¬Vox'));
+    $('slHarmM').value = String(ui.harmonicM);
+    $('outHarmM').textContent = 'm=' + ui.harmonicM + ' (order ' + (ui.n * (2 * ui.harmonicM + 1)) + ')';
+    $('harmField').style.display = ui.voice === 'harmonic' ? 'flex' : 'none';
+    $('slTempo').value = ui.tempo.toFixed(2);
+    $('outTempo').textContent = ui.tempo.toFixed(2) + '×';
+    $('slLambda').value = ui.lambda.toFixed(2);
+    $('outLambda').textContent = ui.lambda.toFixed(2);
+
+    $('btnPlay').classList.toggle('active', ui.playing);
+    $('btnPlay').innerHTML = ui.playing ? '&#9654; Flow' : '&#10074;&#10074; Still';
+    $('btnBreath').classList.toggle('active', ui.breath);
+    $('btnOrbit').classList.toggle('active', ui.autoOrbit);
+    $('btnLockV').classList.toggle('active', ui.lockV);
+    $('btnSphere').classList.toggle('active', ui.showSphere);
+    $('btnBow').classList.toggle('active', ui.showBow);
+    $('btnHarmor').classList.toggle('active', ui.harmor);
+
+    document.querySelectorAll('.sym-btn').forEach(function (b) {
+      b.classList.toggle('active', parseInt(b.dataset.n, 10) === ui.n);
+    });
+    document.querySelectorAll('.vox-btn').forEach(function (b) {
+      b.classList.toggle('active', b.dataset.vox === ui.voice);
+    });
+    document.querySelectorAll('.bw-btn').forEach(function (b) {
+      b.classList.toggle('active', b.dataset.bw === ui.bwMode);
+    });
+    document.querySelectorAll('.cam-btn').forEach(function (b) {
+      b.classList.toggle('active', b.dataset.cam === ui.cam);
+    });
+
+    var voiceLabels = {
+      all: 'STAFF V · ALL ' + (2 * ui.n) + ' VOICES',
+      solo0: 'SOLO PIPE 1 = V − ' + ui.soloMix.toFixed(2) + '·NOT(P₁)',
+      pair0: 'DIPOLE PAIR = V − ' + ui.soloMix.toFixed(2) + '·NOT(P₁,P₂)',
+      posChoir: '+ CHOIR = V − ' + ui.soloMix.toFixed(2) + '·NOT(+)',
+      harmonic: 'OVERTONE m=' + ui.harmonicM + ' · ORDER ' + (ui.n * (2 * ui.harmonicM + 1))
+    };
+    $('voiceBadge').textContent = voiceLabels[ui.voice] || voiceLabels.all;
+    $('formulaRibbon').innerHTML = '&oint; E&middot;dA = &plusmn;4&pi;q &nbsp;&middot;&nbsp; F<sub>' + ui.n + '</sub>(w) = ln((w<sup>' + ui.n + '</sup>&minus;a<sup>' + ui.n + '</sup>)/(w<sup>' + ui.n + '</sup>+a<sup>' + ui.n + '</sup>))';
+  }
+
+  // ---- Soft Radial Glow Sprite Texture (for liquid golden flux orbs & dotted tapestry) ----
+  function makeGlowTexture(r, g, b, coreWhite) {
+    var c = document.createElement('canvas');
+    c.width = 64; c.height = 64;
+    var ctx = c.getContext('2d');
+    var grad = ctx.createRadialGradient(32, 32, 0, 32, 32, 32);
+    if (coreWhite) {
+      grad.addColorStop(0.0, 'rgba(255,255,245,1)');
+      grad.addColorStop(0.28, 'rgba(' + r + ',' + g + ',' + b + ',0.92)');
+      grad.addColorStop(0.65, 'rgba(' + r + ',' + g + ',' + b + ',0.24)');
+      grad.addColorStop(1.0, 'rgba(' + r + ',' + g + ',' + b + ',0)');
+    } else {
+      grad.addColorStop(0.0, 'rgba(' + r + ',' + g + ',' + b + ',0.95)');
+      grad.addColorStop(0.5, 'rgba(' + r + ',' + g + ',' + b + ',0.38)');
+      grad.addColorStop(1.0, 'rgba(' + r + ',' + g + ',' + b + ',0)');
+    }
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, 64, 64);
+    return new THREE.CanvasTexture(c);
+  }
+
+  // ---- Analytic Conformal Geometry Cache (rebuilt cleanly when symmetry n changes) ----
+  var RING_FRAC = 0.62; // throat ring sits gracefully inside circular sheet radius 1.0
+  var cacheN = -1;
+  var sheetDots = [];     // { x, z, phi, psi, nearMouth, nearDist }
+  var streamLoops = [];   // closed 3D normalized loops { src, dst, pts: [{x, z, yFactor, phase}] }
+
+  function rebuildAnalyticTopology(n) {
+    cacheN = n;
+    var M = 2 * n;
+    var a = RING_FRAC;
+    var mouthR = n <= 1 ? 0.145 : (n === 2 ? 0.120 : (n === 3 ? 0.098 : 0.082));
+
+    // 1. Silky phyllotaxis / concentric-flow dotted sheet sampling (zero grid jank!)
+    //    Points naturally curve smoothly downward into every mouth funnel via |Phi(w)|!
+    sheetDots = [];
+    var rings = 26;
+    for (var ri = 1; ri <= rings; ri++) {
+      var rad = (ri / rings) * 1.04;
+      var count = Math.max(16, Math.round(ri * 7.2));
+      for (var si = 0; si < count; si++) {
+        var ang = (Engine.TAU * si) / count + ri * 0.11;
+        var x = rad * Math.cos(ang);
+        var z = rad * Math.sin(ang);
+        var minD = 99, nearK = 0;
+        for (var k = 0; k < M; k++) {
+          var ka = (Math.PI * k) / n;
+          var d = Math.hypot(x - a * Math.cos(ka), z - a * Math.sin(ka));
+          if (d < minD) { minD = d; nearK = k; }
+        }
+        // Keep interior of throat hole crisp and open for the flared fiber bundle
+        if (minD < mouthR * 0.92) continue;
+        var pot = Engine.windchimeStaffPotential(x, z, { n: n, ringRadius: a, rotation: 0, voice: 'all', soloMix: 0 });
+        // Smooth funnel dip around every mouth: flat +1.0 away from mouths, dipping smoothly to 0.74 at lip
+        var lipDip = 1.0 - 0.26 * Math.exp(-Math.pow((minD - mouthR) / (mouthR * 1.45), 1.4));
+        sheetDots.push({
+          x: x, z: z,
+          yLip: lipDip,
+          phi: pot.phi,
+          psi: pot.psi,
+          nearK: nearK,
+          minD: minD,
+          rad: rad
+        });
+      }
+    }
+
+    // 2. Closed 3D analytical streamlines threading:
+    //    Top sheet (+ mouth -> - mouth) -> Down flared - throat -> Bottom sheet (- -> +) -> Up flared + throat
+    streamLoops = [];
+    var raysPerMouth = n === 1 ? 14 : (n === 2 ? 10 : (n === 3 ? 8 : 6));
+    var pipeSteps = 22;
+
+    for (var kPos = 0; kPos < M; kPos += 2) {
+      var posAng = (Math.PI * kPos) / n;
+      var px0 = a * Math.cos(posAng), pz0 = a * Math.sin(posAng);
+      for (var rIdx = 0; rIdx < raysPerMouth; rIdx++) {
+        var launch = posAng + ((rIdx + 0.5) / raysPerMouth) * Engine.TAU;
+        var tr = Engine.windchimeStaffStreamline(kPos, launch, {
+          n: n, ringRadius: a, rotation: 0,
+          mouthRadius: mouthR * 1.02, outerRadius: 1.04,
+          steps: 84, stepSize: 0.028, direction: 1
+        });
+        if (tr.points.length < 6) continue;
+
+        var loop = [];
+        var topPts = tr.points;
+        // Segment 1: Top Sheet exact E-field streamline (+ mouth -> - mouth)
+        for (var i = 0; i < topPts.length; i++) {
+          var tp = topPts[i];
+          var dEnd = Math.min(
+            Math.hypot(tp.x - px0, tp.z - pz0),
+            tr.sinkIdx >= 0
+              ? Math.hypot(tp.x - a * Math.cos((Math.PI * tr.sinkIdx) / n), tp.z - a * Math.sin((Math.PI * tr.sinkIdx) / n))
+              : 9
+          );
+          var dip = 1.0 - 0.26 * Math.exp(-Math.pow(Math.max(0, dEnd - mouthR) / (mouthR * 1.35), 1.35));
+          loop.push({ x: tp.x, z: tp.z, yNorm: dip, zone: 0 });
+        }
+
+        if (tr.sinkIdx >= 0) {
+          var sinkAng = (Math.PI * tr.sinkIdx) / n;
+          var sx0 = a * Math.cos(sinkAng), sz0 = a * Math.sin(sinkAng);
+          var endP = topPts[topPts.length - 1];
+          var inAng = Math.atan2(endP.z - sz0, endP.x - sx0);
+          var waistR = mouthR * 0.48;
+
+          // Segment 2: Smooth flared Ellis/catenoid descent down the - throat (+0.74 -> -0.74)
+          for (var p1 = 1; p1 <= pipeSteps; p1++) {
+            var s = 1 - (2 * p1) / (pipeSteps + 1); // +1 .. -1
+            var flare = waistR + (mouthR - waistR) * Math.pow(Math.abs(s), 2.8);
+            var twist = inAng + (1 - Math.abs(s)) * 0.14;
+            loop.push({
+              x: sx0 + flare * Math.cos(twist),
+              z: sz0 + flare * Math.sin(twist),
+              yNorm: s * 0.74,
+              zone: 1
+            });
+          }
+
+          // Segment 3: Bottom Sheet exact mirror return streamline (- mouth -> + mouth, free symmetry!)
+          for (var bi = topPts.length - 1; bi >= 0; bi--) {
+            var bp = topPts[bi];
+            var bdEnd = Math.min(
+              Math.hypot(bp.x - px0, bp.z - pz0),
+              Math.hypot(bp.x - sx0, bp.z - sz0)
+            );
+            var bDip = -(1.0 - 0.26 * Math.exp(-Math.pow(Math.max(0, bdEnd - mouthR) / (mouthR * 1.35), 1.35)));
+            loop.push({ x: bp.x, z: bp.z, yNorm: bDip, zone: 2 });
+          }
+
+          // Segment 4: Smooth flared ascent back up the + throat (-0.74 -> +0.74)
+          var outAng = Math.atan2(topPts[0].z - pz0, topPts[0].x - px0);
+          for (var p2 = 1; p2 <= pipeSteps; p2++) {
+            var s2 = -1 + (2 * p2) / (pipeSteps + 1); // -1 .. +1
+            var flare2 = waistR + (mouthR - waistR) * Math.pow(Math.abs(s2), 2.8);
+            var twist2 = outAng - (1 - Math.abs(s2)) * 0.14;
+            loop.push({
+              x: px0 + flare2 * Math.cos(twist2),
+              z: pz0 + flare2 * Math.sin(twist2),
+              yNorm: s2 * 0.74,
+              zone: 3
+            });
+          }
+        }
+
+        streamLoops.push({
+          src: kPos,
+          dst: tr.sinkIdx,
+          closed: tr.sinkIdx >= 0,
+          pts: loop
+        });
+      }
+    }
+  }
+
+  // ---- Three.js Luminous Analytic Renderer ----
+  var threeOk = false;
+  var renderer, scene, camera, controls;
+  var staffRoot, sheetPtsObj, sheetPtsPos, sheetPtsCol;
+  var streamLineObj, streamLinePos, streamLineCol;
+  var throatFiberObj, throatFiberPos, throatFiberCol;
+  var ringGroup, orbGroup, carrierGroup, bowGroup;
+  var mouthRings = []; // { mesh, k, isTop, baseR }
+  var travelRings = []; // { mesh, k, phaseOff }
+  var fluxOrbs = [];   // { sprite, loopIdx, phaseOff }
+  var carrierOuterWire, carrierHalfRing, bow1Line, bow8Line, sawLine, collapseLine;
+  var glowGoldTex, glowDotTex;
+
+  function makeCircleLoop(radius, segs, color, opacity, plane) {
+    var pts = [];
+    for (var i = 0; i <= segs; i++) {
+      var a = (i / segs) * Math.PI * 2;
+      var c = Math.cos(a) * radius, s = Math.sin(a) * radius;
+      if (plane === 'xz') pts.push(new THREE.Vector3(c, 0, s));
+      else pts.push(new THREE.Vector3(c, s, 0));
+    }
+    return new THREE.Line(
+      new THREE.BufferGeometry().setFromPoints(pts),
+      new THREE.LineBasicMaterial({ color: color, transparent: true, opacity: opacity })
+    );
+  }
+
+  function rebuild3DStaff() {
+    if (!threeOk) return;
+    rebuildAnalyticTopology(ui.n);
+
+    var clearObj = function (o) {
+      if (!o) return;
+      staffRoot.remove(o);
+      if (o.geometry) o.geometry.dispose();
+    };
+    clearObj(sheetPtsObj);
+    clearObj(streamLineObj);
+    clearObj(throatFiberObj);
+
+    while (ringGroup.children.length) {
+      var rc = ringGroup.children[0]; ringGroup.remove(rc);
+      if (rc.geometry) rc.geometry.dispose();
+    }
+    while (orbGroup.children.length) {
+      orbGroup.remove(orbGroup.children[0]);
+    }
+    mouthRings = [];
+    travelRings = [];
+    fluxOrbs = [];
+
+    // 1. Dual-Sheet Luminous Dotted Conformal Tapestry (Top + Bottom mirror from ONE dot array!)
+    var dotTotal = sheetDots.length * 2;
+    var spGeo = new THREE.BufferGeometry();
+    sheetPtsPos = new THREE.BufferAttribute(new Float32Array(dotTotal * 3), 3);
+    sheetPtsCol = new THREE.BufferAttribute(new Float32Array(dotTotal * 3), 3);
+    spGeo.setAttribute('position', sheetPtsPos);
+    spGeo.setAttribute('color', sheetPtsCol);
+    sheetPtsObj = new THREE.Points(spGeo, new THREE.PointsMaterial({
+      size: 0.036,
+      map: glowDotTex,
+      vertexColors: true,
+      transparent: true,
+      opacity: 0.88,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending
+    }));
+    staffRoot.add(sheetPtsObj);
+
+    // 2. Continuous Analytical Closed-Loop Streamlines (Field lines + throat continuations)
+    var segCount = 0;
+    for (var li = 0; li < streamLoops.length; li++) {
+      var lp = streamLoops[li];
+      segCount += lp.closed ? lp.pts.length : (lp.pts.length - 1);
+    }
+    var slGeo = new THREE.BufferGeometry();
+    streamLinePos = new THREE.BufferAttribute(new Float32Array(segCount * 2 * 3), 3);
+    streamLineCol = new THREE.BufferAttribute(new Float32Array(segCount * 2 * 3), 3);
+    slGeo.setAttribute('position', streamLinePos);
+    slGeo.setAttribute('color', streamLineCol);
+    streamLineObj = new THREE.LineSegments(slGeo, new THREE.LineBasicMaterial({
+      vertexColors: true,
+      transparent: true,
+      opacity: 0.50,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending
+    }));
+    staffRoot.add(streamLineObj);
+
+    // 3. Silky Flared Ellis/Catenoid Throat Fiber Veils (18 ultra-fine fibers per throat!)
+    var M = 2 * ui.n;
+    var fibersPerThroat = 18;
+    var fiberSegs = 24;
+    var fTotalSegs = M * fibersPerThroat * fiberSegs;
+    var tfGeo = new THREE.BufferGeometry();
+    throatFiberPos = new THREE.BufferAttribute(new Float32Array(fTotalSegs * 2 * 3), 3);
+    throatFiberCol = new THREE.BufferAttribute(new Float32Array(fTotalSegs * 2 * 3), 3);
+    tfGeo.setAttribute('position', throatFiberPos);
+    tfGeo.setAttribute('color', throatFiberCol);
+    throatFiberObj = new THREE.LineSegments(tfGeo, new THREE.LineBasicMaterial({
+      vertexColors: true,
+      transparent: true,
+      opacity: 0.56,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending
+    }));
+    staffRoot.add(throatFiberObj);
+
+    // 4. Crisp Red (+) & Blue (-) Gaussian Mouth Rings + Travelling Mid-Throat Harmonic Rings
+    var mouthR = ui.n <= 1 ? 0.145 : (ui.n === 2 ? 0.120 : (ui.n === 3 ? 0.098 : 0.082));
+    var ringGeo = new THREE.TorusGeometry(mouthR * 1.05, 0.0095, 10, 40);
+    ringGeo.rotateX(Math.PI / 2);
+    var travGeo = new THREE.TorusGeometry(mouthR * 0.54, 0.006, 8, 32);
+    travGeo.rotateX(Math.PI / 2);
+
+    for (var k = 0; k < M; k++) {
+      var isPos = (k % 2 === 0);
+      var colTop = isPos ? 0xff5a6e : 0x4da8ff;
+      var colBot = isPos ? 0x4da8ff : 0xff5a6e;
+      var tRing = new THREE.Mesh(ringGeo, new THREE.MeshBasicMaterial({ color: colTop, transparent: true, opacity: 0.94 }));
+      var bRing = new THREE.Mesh(ringGeo, new THREE.MeshBasicMaterial({ color: colBot, transparent: true, opacity: 0.94 }));
+      ringGroup.add(tRing, bRing);
+      mouthRings.push({ mesh: tRing, k: k, isTop: true }, { mesh: bRing, k: k, isTop: false });
+
+      // Subtle travelling harmonic ring gliding gently inside each throat (like matheorems!)
+      var trRing = new THREE.Mesh(travGeo, new THREE.MeshBasicMaterial({
+        color: isPos ? 0xff6b7a : 0x5aa9ff, transparent: true, opacity: 0.55
+      }));
+      ringGroup.add(trRing);
+      travelRings.push({ mesh: trRing, k: k, phaseOff: k / M });
+    }
+
+    // 5. Luminous Golden Flux Orbs surfing continuously along closed 3D streamlines
+    var orbMat = new THREE.SpriteMaterial({
+      map: glowGoldTex,
+      color: 0xffe28a,
+      transparent: true,
+      opacity: 0.95,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending
+    });
+    for (var li2 = 0; li2 < streamLoops.length; li2++) {
+      if (!streamLoops[li2].closed) continue;
+      if (li2 % 2 !== 0 && streamLoops.length > 14) continue;
+      for (var p = 0; p < 2; p++) {
+        var sp = new THREE.Sprite(orbMat.clone());
+        sp.scale.set(0.11, 0.11, 1);
+        orbGroup.add(sp);
+        fluxOrbs.push({ sprite: sp, loopIdx: li2, phaseOff: p * 0.5 + (li2 * 0.137) % 1 });
+      }
+    }
+  }
+
+  function setCameraPreset(name) {
+    ui.cam = name;
+    if (name === 'pov0001') {
+      ui.showBow = true;
+      ui.autoOrbit = false;
+    }
+    syncLabels();
+    if (!threeOk) return;
+    var R = Math.max(0.95, ui.r);
+    controls.target.set(0, 0, 0);
+    if (name === 'pov0001') {
+      camera.position.set(R * 3.15, 0.001, 0.001);
+    } else if (name === 'top') {
+      camera.position.set(0, R * 3.35, 0.001);
+    } else if (name === 'front') {
+      camera.position.set(0, 0, R * 3.15);
+    } else {
+      camera.position.set(R * 1.92, R * 1.28, R * 2.38);
+    }
+    controls.update();
+  }
+
+  function init3D() {
+    var host = $('stage3d');
+    try {
+      var w = host.clientWidth || 640, h = host.clientHeight || 480;
+      renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+      renderer.setSize(w, h);
+      renderer.setClearColor(0x000000, 0);
+      host.appendChild(renderer.domElement);
+
+      scene = new THREE.Scene();
+      camera = new THREE.PerspectiveCamera(42, w / h, 0.05, 60);
+      controls = new THREE.OrbitControls(camera, renderer.domElement);
+      controls.enableDamping = true;
+      controls.dampingFactor = 0.06;
+      controls.autoRotateSpeed = 0.55;
+
+      glowGoldTex = makeGlowTexture(255, 208, 96, true);
+      glowDotTex = makeGlowTexture(110, 240, 195, false);
+
+      staffRoot = new THREE.Group();
+      ringGroup = new THREE.Group();
+      orbGroup = new THREE.Group();
+      carrierGroup = new THREE.Group();
+      bowGroup = new THREE.Group();
+      staffRoot.add(ringGroup, orbGroup);
+      scene.add(staffRoot, carrierGroup, bowGroup);
+
+      // Optional Napkin-Ring Carrier & -3 dB Ring (cleanly off by default)
+      carrierOuterWire = new THREE.Mesh(
+        new THREE.SphereGeometry(1, 36, 22),
+        new THREE.MeshBasicMaterial({ color: 0x3b6e8c, wireframe: true, transparent: true, opacity: 0.18 })
+      );
+      carrierHalfRing = makeCircleLoop(Math.SQRT1_2, 84, 0xffd166, 0.55, 'xz');
+      carrierGroup.add(carrierOuterWire, carrierHalfRing);
+
+      // Optional 4-Bit Bow + Stock Sawtooth Wrap + Collapsed BitWave Spline
+      var b1Geo = new THREE.BufferGeometry();
+      b1Geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(12), 3));
+      bow1Line = new THREE.Line(b1Geo, new THREE.LineBasicMaterial({ color: 0x4df3dd, transparent: true, opacity: 0.88 }));
+      var b8Geo = new THREE.BufferGeometry();
+      b8Geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(12), 3));
+      bow8Line = new THREE.Line(b8Geo, new THREE.LineBasicMaterial({ color: 0xffb04d, transparent: true, opacity: 0.88 }));
+      var sawGeo = new THREE.BufferGeometry();
+      sawGeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(128 * 3), 3));
+      sawLine = new THREE.Line(sawGeo, new THREE.LineBasicMaterial({ color: 0x6ee7a0, transparent: true, opacity: 0.72 }));
+      var colGeo = new THREE.BufferGeometry();
+      colGeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(128 * 3), 3));
+      collapseLine = new THREE.Line(colGeo, new THREE.LineBasicMaterial({ color: 0x39ff14, transparent: true, opacity: 0.95 }));
+      bowGroup.add(makeCircleLoop(1, 84, 0x4df3dd, 0.28, 'xy'), makeCircleLoop(1, 84, 0xffb04d, 0.28, 'xz'), bow1Line, bow8Line, sawLine);
+      scene.add(collapseLine);
+
+      threeOk = true;
+      rebuild3DStaff();
+      setCameraPreset(ui.cam);
+    } catch (err) {
+      threeOk = false;
+      $('webglFallback').style.display = 'flex';
+    }
+  }
+  init3D();
+
+  // ---- Controls Wiring ----
+  $('btnPlay').onclick = function () { ui.playing = !ui.playing; syncLabels(); };
+  $('btnBreath').onclick = function () { ui.breath = !ui.breath; syncLabels(); };
+  $('btnOrbit').onclick = function () { ui.autoOrbit = !ui.autoOrbit; syncLabels(); };
+  $('btnLockV').onclick = function () {
+    ui.lockV = !ui.lockV;
+    if (ui.lockV) ui.lockedH = ui.r * Math.sqrt(Math.max(0.04, 1 - ui.eta * ui.eta));
+    syncLabels();
+  };
+  $('btnSphere').onclick = function () { ui.showSphere = !ui.showSphere; syncLabels(); };
+  $('btnBow').onclick = function () { ui.showBow = !ui.showBow; syncLabels(); };
+  $('btnHarmor').onclick = function () {
+    ui.harmor = !ui.harmor;
+    document.body.classList.toggle('harmor-void', ui.harmor);
+    syncLabels();
+  };
+
+  document.querySelectorAll('.sym-btn').forEach(function (b) {
+    b.onclick = function () {
+      ui.n = parseInt(b.dataset.n, 10);
+      rebuild3DStaff();
+      syncLabels();
+    };
+  });
+  document.querySelectorAll('.vox-btn').forEach(function (b) {
+    b.onclick = function () {
+      ui.voice = b.dataset.vox;
+      if (ui.voice !== 'all' && ui.soloMix < 0.05) ui.soloMix = 0.88;
+      if (ui.voice === 'all') ui.soloMix = 0.0;
+      syncLabels();
+    };
+  });
+  $('slSolo').oninput = function () { ui.soloMix = parseFloat(this.value); syncLabels(); };
+  $('slHarmM').oninput = function () { ui.harmonicM = parseInt(this.value, 10); syncLabels(); };
+  $('slR').oninput = function () {
+    ui.r = parseFloat(this.value);
+    if (ui.lockV) {
+      var ratio = Engine.clamp(ui.lockedH / Math.max(0.1, ui.r), 0.15, 0.96);
+      ui.eta = Math.sqrt(Math.max(0.04, 1 - ratio * ratio));
+    }
+    syncLabels();
+  };
+  $('slEta').oninput = function () {
+    ui.eta = parseFloat(this.value);
+    if (ui.lockV) {
+      ui.r = Engine.clamp(ui.lockedH / Math.sqrt(Math.max(0.08, 1 - ui.eta * ui.eta)), 0.65, 1.65);
+    }
+    syncLabels();
+  };
+  document.querySelectorAll('.snap-btn').forEach(function (b) {
+    b.onclick = function () {
+      ui.eta = parseFloat(b.dataset.eta);
+      if (ui.lockV) {
+        ui.r = Engine.clamp(ui.lockedH / Math.sqrt(Math.max(0.08, 1 - ui.eta * ui.eta)), 0.65, 1.65);
+      }
+      document.querySelectorAll('.snap-btn').forEach(function (x) { x.classList.remove('active'); });
+      b.classList.add('active');
+      syncLabels();
+    };
+  });
+  $('slTempo').oninput = function () { ui.tempo = parseFloat(this.value); syncLabels(); };
+  $('slLambda').oninput = function () { ui.lambda = parseFloat(this.value); syncLabels(); };
+  document.querySelectorAll('.bw-btn').forEach(function (b) {
+    b.onclick = function () { ui.bwMode = b.dataset.bw; syncLabels(); };
+  });
+  document.querySelectorAll('.cam-btn').forEach(function (b) {
+    b.onclick = function () { setCameraPreset(b.dataset.cam); };
+  });
+
+  // ---- 2D Musical Staff & Conformal Plane Scopes ----
+  function sizeCanvas(cv) {
+    var dpr = Math.min(window.devicePixelRatio || 1, 2);
+    var w = cv.clientWidth, h = cv.clientHeight;
+    if (!w || !h) return null;
+    if (cv.width !== Math.round(w * dpr) || cv.height !== Math.round(h * dpr)) {
+      cv.width = Math.round(w * dpr);
+      cv.height = Math.round(h * dpr);
+    }
+    var ctx = cv.getContext('2d');
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    return { ctx: ctx, w: w, h: h };
+  }
+
+  function drawStaffScope(series, tc) {
+    var box = sizeCanvas($('staffCanvas'));
+    if (!box) return;
+    var ctx = box.ctx, w = box.w, h = box.h;
+    ctx.fillStyle = ui.harmor ? '#000000' : '#05080d';
+    ctx.fillRect(0, 0, w, h);
+
+    var splitY = h * 0.58;
+    var padX = 12, plotW = w - padX * 2;
+    var topY0 = 26, topH = splitY - topY0 - 8;
+    var midY = topY0 + topH * 0.5;
+    var ampY = topH * 0.42;
+
+    // 5 subtle musical staff lines!
+    ctx.strokeStyle = 'rgba(130, 175, 195, 0.10)';
+    ctx.lineWidth = 1;
+    for (var sl = -2; sl <= 2; sl++) {
+      var ly = midY + sl * (ampY * 0.45);
+      ctx.beginPath(); ctx.moveTo(padX, ly); ctx.lineTo(w - padX, ly); ctx.stroke();
+    }
+
+    // Evaluate V (full staff), NOT(Voice), and SOLO = V - mu * NOT(Voice) along circular phrase orbit t0..tn
+    var N = 128;
+    var probeR = RING_FRAC * 1.32;
+    var vAll = new Float32Array(N);
+    var vNot = new Float32Array(N);
+    var vOut = new Float32Array(N);
+    var maxAbs = 0.5;
+    for (var i = 0; i < N; i++) {
+      var u = i / (N - 1);
+      var ang = u * Engine.TAU;
+      var pot = Engine.windchimeStaffPotential(probeR * Math.cos(ang), probeR * Math.sin(ang), {
+        n: ui.n, ringRadius: RING_FRAC, rotation: 0,
+        voice: ui.voice, harmonicM: ui.harmonicM, soloMix: ui.soloMix
+      });
+      vAll[i] = pot.all.phi;
+      vNot[i] = pot.complement.phi;
+      vOut[i] = pot.phi;
+      maxAbs = Math.max(maxAbs, Math.abs(pot.all.phi), Math.abs(pot.phi));
+    }
+
+    var trace = function (arr, scale, col, lw, dash) {
+      ctx.strokeStyle = col;
+      ctx.lineWidth = lw;
+      if (dash) ctx.setLineDash(dash);
+      ctx.beginPath();
+      for (var k = 0; k < arr.length; k++) {
+        var x = padX + (k / (arr.length - 1)) * plotW;
+        var y = midY - Engine.clamp(arr[k] / scale, -1.1, 1.1) * ampY;
+        if (k === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+      }
+      ctx.stroke();
+      if (dash) ctx.setLineDash([]);
+    };
+
+    // Full Staff V (soft cyan) & subtracted NOT(Voice) ghost (coral dashed)
+    trace(vAll, maxAbs, 'rgba(77,243,221,0.34)', 1.2, null);
+    if (ui.soloMix > 0.02 && ui.voice !== 'all') {
+      trace(vNot, maxAbs, 'rgba(255,98,118,0.42)', 1.1, [3, 3]);
+    }
+    // Optional BitWave phrasing trace (gold dotted)
+    var phW = activePhraseWave();
+    if (phW) trace(phW, 1.05, 'rgba(255,209,102,0.52)', 1.25, [2, 2]);
+    // Active Isolated Solo = V - mu * NOT(Voice) (vivid luminous emerald)
+    trace(vOut, maxAbs, ui.harmor ? '#00ff66' : '#6ee7a0', 2.2, null);
+
+    // Moving playhead bar across t0..tn
+    var px = padX + Engine.frac(ui.playT) * plotW;
+    ctx.strokeStyle = 'rgba(255,209,102,0.55)';
+    ctx.beginPath(); ctx.moveTo(px, topY0); ctx.lineTo(px, splitY - 6); ctx.stroke();
+
+    // Lower Half: Ramanujan/Fourier Odd-Harmonic Series Bars & -3 dB Pipe Area Gauge
+    ctx.strokeStyle = 'rgba(255,255,255,0.09)';
+    ctx.beginPath(); ctx.moveTo(padX, splitY); ctx.lineTo(w - padX, splitY); ctx.stroke();
+
+    var botTop = splitY + 12, botH = h - botTop - 16;
+    var bars = series.terms.slice(0, 6);
+    var maxAmp = Math.max(0.05, bars[0] ? bars[0].amp : 1);
+    var barAreaW = plotW * 0.62;
+    var bw = (barAreaW / bars.length) * 0.62;
+    var step = barAreaW / bars.length;
+
+    for (var b = 0; b < bars.length; b++) {
+      var tm = bars[b];
+      var bx = padX + b * step + (step - bw) * 0.5;
+      var bh = Math.max(2, (tm.amp / maxAmp) * botH);
+      var activeHarm = (ui.voice === 'harmonic' && ui.harmonicM === tm.m);
+      ctx.fillStyle = activeHarm ? '#ffd166' : (ui.harmor ? '#00ff66' : '#4df3dd');
+      ctx.globalAlpha = (ui.voice === 'harmonic' && !activeHarm) ? (1 - ui.soloMix * 0.8) : 0.88;
+      ctx.fillRect(bx, h - 16 - bh, bw, bh);
+      ctx.globalAlpha = 1;
+      ctx.fillStyle = 'rgba(210,230,245,0.75)';
+      ctx.font = '600 9px "Cascadia Code", monospace';
+      ctx.textAlign = 'center';
+      ctx.fillText('ℓ=' + tm.degreeL, bx + bw * 0.5, h - 4);
+    }
+    ctx.textAlign = 'left';
+
+    // Mini -3 dB Pipe Area Arc on right side of lower panel
+    var gx0 = padX + barAreaW + 14, gw = w - gx0 - padX;
+    var gyBot = h - 16;
+    ctx.strokeStyle = 'rgba(255,209,102,0.35)';
+    ctx.setLineDash([2, 2]);
+    ctx.beginPath();
+    ctx.moveTo(gx0 + Math.SQRT1_2 * gw, gyBot);
+    ctx.lineTo(gx0 + Math.SQRT1_2 * gw, botTop);
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    ctx.strokeStyle = ui.harmor ? '#39ff14' : '#6ee7a0';
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    for (var ai = 0; ai <= 36; ai++) {
+      var e = ai / 36;
+      var ar = e * Math.sqrt(Math.max(0, 1 - e * e));
+      var ax = gx0 + e * gw;
+      var ay = gyBot - (ar / 0.5) * botH;
+      if (ai === 0) ctx.moveTo(ax, ay); else ctx.lineTo(ax, ay);
+    }
+    ctx.stroke();
+    var dotX = gx0 + Engine.clamp(tc.eta, 0, 1) * gw;
+    var dotY = gyBot - (tc.areaParityRatio / 0.5) * botH;
+    ctx.fillStyle = tc.isHalfPowerPeak ? '#ffd166' : '#ffffff';
+    ctx.beginPath(); ctx.arc(dotX, dotY, 3.8, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = '#ffd166';
+    ctx.font = '600 8.5px "Cascadia Code", monospace';
+    ctx.fillText('A_pipe −3dB', gx0, h - 4);
+  }
+
+  function drawConformalScope(rot) {
+    var box = sizeCanvas($('conformalCanvas'));
+    if (!box) return;
+    var ctx = box.ctx, w = box.w, h = box.h;
+    ctx.fillStyle = ui.harmor ? '#000000' : '#05080d';
+    ctx.fillRect(0, 0, w, h);
+
+    var cx = w * 0.5, cy = h * 0.53;
+    var rad = Math.min(w, h) * 0.40;
+    var a = RING_FRAC;
+    var M = 2 * ui.n;
+
+    // Outer circular sheet rim & dashed Radial Inversion Circle |w| = a (Cavity <-> Carrier mirror!)
+    ctx.strokeStyle = 'rgba(77,243,221,0.22)';
+    ctx.lineWidth = 1.2;
+    ctx.beginPath(); ctx.arc(cx, cy, rad, 0, Math.PI * 2); ctx.stroke();
+
+    ctx.strokeStyle = 'rgba(255,209,102,0.34)';
+    ctx.setLineDash([4, 4]);
+    ctx.beginPath(); ctx.arc(cx, cy, rad * a, 0, Math.PI * 2); ctx.stroke();
+    ctx.setLineDash([]);
+
+    // Analytical streamlines rotated smoothly by current Staff phase rot!
+    var cR = Math.cos(rot), sR = Math.sin(rot);
+    for (var li = 0; li < streamLoops.length; li++) {
+      var lp = streamLoops[li];
+      var mw = Math.max(mouthActiveWeight(lp.src), lp.dst >= 0 ? mouthActiveWeight(lp.dst) : 0);
+      ctx.strokeStyle = ui.harmor
+        ? ('rgba(0,255,102,' + (0.08 + 0.42 * mw) + ')')
+        : ('rgba(255,209,102,' + (0.06 + 0.36 * mw) + ')');
+      ctx.lineWidth = 1.1;
+      ctx.beginPath();
+      var started = false;
+      for (var i = 0; i < lp.pts.length; i++) {
+        var pt = lp.pts[i];
+        if (pt.zone !== 0) break; // Top sheet exact E-field curve
+        var rx = pt.x * cR - pt.z * sR;
+        var rz = pt.x * sR + pt.z * cR;
+        var sx = cx + rx * rad;
+        var sy = cy + rz * rad;
+        if (!started) { ctx.moveTo(sx, sy); started = true; } else ctx.lineTo(sx, sy);
+      }
+      ctx.stroke();
+    }
+
+    // Equipotential rings (Phi = const) glowing gently around each mouth
+    for (var k = 0; k < M; k++) {
+      var ka = (Math.PI * k) / ui.n + rot;
+      var mx = cx + Math.cos(ka) * rad * a;
+      var my = cy + Math.sin(ka) * rad * a;
+      var isPos = (k % 2 === 0);
+      var wK = mouthActiveWeight(k);
+
+      for (var er = 1; er <= 3; er++) {
+        ctx.strokeStyle = ui.harmor
+          ? ('rgba(0,255,102,' + (0.07 + 0.18 * wK) / er + ')')
+          : (isPos ? ('rgba(255,98,118,' + (0.10 + 0.24 * wK) / er + ')') : ('rgba(90,169,255,' + (0.10 + 0.24 * wK) / er + ')'));
+        ctx.lineWidth = 1.1;
+        ctx.beginPath(); ctx.arc(mx, my, rad * (0.08 + er * 0.055), 0, Math.PI * 2); ctx.stroke();
+      }
+
+      ctx.strokeStyle = ui.harmor ? '#39ff14' : (isPos ? '#ff6276' : '#5aa9ff');
+      ctx.globalAlpha = 0.22 + 0.78 * wK;
+      ctx.lineWidth = 2.0;
+      ctx.beginPath(); ctx.arc(mx, my, rad * 0.075, 0, Math.PI * 2); ctx.stroke();
+      ctx.fillStyle = ctx.strokeStyle;
+      ctx.font = '700 11px "Cascadia Code", monospace';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(isPos ? '+' : '−', mx, my + 0.5);
+      ctx.globalAlpha = 1;
+    }
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'alphabetic';
+  }
+
+  // ---- Main 60fps Fluid Render Loop ----
+  syncLabels();
+  $('corrTag').textContent = 'PoV r = ' + compactRef.povCorrelation.toFixed(3);
+  var lastNow = performance.now();
+  var latestState = {};
+
+  function frame(now) {
+    var dt = Math.min(0.05, (now - lastNow) / 1000);
+    lastNow = now;
+    if (ui.playing) {
+      ui.playT = (ui.playT + dt * 0.11 * ui.tempo) % 1;
+      if (ui.breath) {
+        ui.breathPhase += dt * 0.55 * ui.tempo;
+      }
+    }
+
+    // Gentle organic musical breath riding the exact Lock-V Ellis hyperbola!
+    var effEta = ui.breath
+      ? Engine.clamp(ui.eta + 0.055 * Math.sin(ui.breathPhase), 0.24, 0.89)
+      : ui.eta;
+    var effR = ui.lockV
+      ? Engine.clamp(ui.lockedH / Math.sqrt(Math.max(0.08, 1 - effEta * effEta)), 0.65, 1.75)
+      : ui.r;
+    var effR0 = effR * effEta;
+
+    // BitWave phrasing smoothly modulates throat shimmer & flux flow velocity
+    var phW = activePhraseWave();
+    var phraseVal = phW ? phW[Math.floor(Engine.frac(ui.playT) * phW.length) % phW.length] : 0;
+
+    var tc = Engine.throatCalculus({ r: effR, rIn: effR0 });
+    var series = Engine.windchimeHarmonicSeries({ n: ui.n, eta: RING_FRAC, angle: 0.25, maxM: 6 });
+
+    // Verify exact free algebraic identities live at every frame (zero drift!)
+    var pRef = Engine.windchimeStaffPotential(0.88, 0.27, { n: ui.n, ringRadius: RING_FRAC, rotation: 0 });
+    var pAntiAng = Math.PI / ui.n;
+    var ax = 0.88 * Math.cos(pAntiAng) - 0.27 * Math.sin(pAntiAng);
+    var az = 0.88 * Math.sin(pAntiAng) + 0.27 * Math.cos(pAntiAng);
+    var pAnti = Engine.windchimeStaffPotential(ax, az, { n: ui.n, ringRadius: RING_FRAC, rotation: 0 });
+    var antiNullErr = Math.abs(pRef.phi + pAnti.phi);
+    var invScale = (RING_FRAC * RING_FRAC) / (0.88 * 0.88 + 0.27 * 0.27);
+    var pInv = Engine.windchimeStaffPotential(0.88 * invScale, -0.27 * invScale, { n: ui.n, ringRadius: RING_FRAC, rotation: 0 });
+    var invErr = Math.abs(pRef.phi - pInv.phi);
+
+    // ---- Update Silky 3D Analytic Scene ----
+    if (threeOk) {
+      var host = $('stage3d');
+      var cw = host.clientWidth, ch = host.clientHeight;
+      if (cw > 0 && ch > 0 && (renderer.domElement.width !== Math.round(cw * renderer.getPixelRatio()) || renderer.domElement.height !== Math.round(ch * renderer.getPixelRatio()))) {
+        camera.aspect = cw / ch;
+        camera.updateProjectionMatrix();
+        renderer.setSize(cw, ch, false);
+      }
+
+      var R = effR;
+      var H = Math.max(0.015, tc.H * 1.18 * (1 - ui.lambda));
+      var M = 2 * ui.n;
+      var a = RING_FRAC;
+      var mouthR = ui.n <= 1 ? 0.145 : (ui.n === 2 ? 0.120 : (ui.n === 3 ? 0.098 : 0.082));
+      var waistR = mouthR * (0.44 + 0.16 * effEta);
+      var rot = ui.playing ? (ui.playT * Engine.TAU * 0.25) : 0;
+
+      // 1. Update Dual-Sheet Luminous Dotted Conformal Tapestry (Top + Mirror Bottom!)
+      var sp = sheetPtsPos.array, sc = sheetPtsCol.array;
+      var wavePhase = ui.playT * Engine.TAU * 2;
+      for (var di = 0; di < sheetDots.length; di++) {
+        var d = sheetDots[di];
+        var wV = mouthActiveWeight(d.nearK);
+        var ripple = 0.018 * R * Math.sin(d.phi * 2.2 - wavePhase + phraseVal * 1.4) * (1 - ui.lambda);
+        var x = d.x * R, z = d.z * R;
+        var yTop = d.yLip * H + ripple;
+
+        // Luminous emerald/cyan + warm gold equipotential shimmer (matheorems palette!)
+        var ringGlow = 0.5 + 0.5 * Math.cos(d.phi * 4.5 - wavePhase * 0.6);
+        var edgeFade = Engine.clamp(1.08 - d.rad * 0.65, 0.15, 1.0);
+        var lum = (0.14 + 0.86 * wV) * edgeFade * (1 - ui.lambda * 0.72);
+        var cr = ui.harmor ? (0.04 * lum) : ((0.18 + 0.42 * ringGlow * wV) * lum);
+        var cg = ui.harmor ? ((0.35 + 0.65 * ringGlow) * lum) : ((0.64 + 0.34 * ringGlow) * lum);
+        var cb = ui.harmor ? (0.10 * lum) : ((0.52 + 0.20 * (1 - ringGlow)) * lum);
+
+        var oTop = di * 3;
+        sp[oTop] = x; sp[oTop + 1] = yTop; sp[oTop + 2] = z;
+        sc[oTop] = cr; sc[oTop + 1] = cg; sc[oTop + 2] = cb;
+
+        // Exact free bottom sheet mirror!
+        var oBot = (sheetDots.length + di) * 3;
+        sp[oBot] = x; sp[oBot + 1] = -yTop; sp[oBot + 2] = z;
+        sc[oBot] = cr * 0.92; sc[oBot + 1] = cg * 0.92; sc[oBot + 2] = cb * 0.98;
+      }
+      sheetPtsPos.needsUpdate = true;
+      sheetPtsCol.needsUpdate = true;
+
+      // 2. Update Continuous Closed-Loop Analytical Streamlines
+      var lpA = streamLinePos.array, lcA = streamLineCol.array;
+      var sOff = 0;
+      for (var li = 0; li < streamLoops.length; li++) {
+        var lp = streamLoops[li];
+        var wL = Math.max(mouthActiveWeight(lp.src), lp.dst >= 0 ? mouthActiveWeight(lp.dst) : 0);
+        var len = lp.pts.length;
+        var maxSeg = lp.closed ? len : (len - 1);
+        for (var j = 0; j < maxSeg; j++) {
+          var p0 = lp.pts[j];
+          var p1 = lp.pts[(j + 1) % len];
+          var inThroat = (p0.zone === 1 || p0.zone === 3);
+          var pulse = 0.55 + 0.45 * Math.sin((j / len) * Engine.TAU * 3 - wavePhase);
+          var bright = (0.06 + 0.94 * wL) * (inThroat ? 0.92 : 0.56) * (0.65 + 0.35 * pulse) * (1 - ui.lambda * 0.78);
+          var lr = ui.harmor ? (0.08 * bright) : ((inThroat ? 0.35 : 0.86) * bright);
+          var lg = ui.harmor ? (1.00 * bright) : ((inThroat ? 0.92 : 0.80) * bright);
+          var lb = ui.harmor ? (0.22 * bright) : ((inThroat ? 0.80 : 0.36) * bright);
+
+          lpA[sOff] = p0.x * R; lpA[sOff + 1] = p0.yNorm * H; lpA[sOff + 2] = p0.z * R;
+          lcA[sOff] = lr; lcA[sOff + 1] = lg; lcA[sOff + 2] = lb;
+          sOff += 3;
+          lpA[sOff] = p1.x * R; lpA[sOff + 1] = p1.yNorm * H; lpA[sOff + 2] = p1.z * R;
+          lcA[sOff] = lr; lcA[sOff + 1] = lg; lcA[sOff + 2] = lb;
+          sOff += 3;
+        }
+      }
+      streamLinePos.needsUpdate = true;
+      streamLineCol.needsUpdate = true;
+
+      // 3. Update Silky Flared Ellis/Catenoid Throat Fiber Veils
+      var fpA = throatFiberPos.array, fcA = throatFiberCol.array;
+      var fOff = 0;
+      var fibersPerThroat = 18, fiberSegs = 24;
+      for (var k = 0; k < M; k++) {
+        var ka = (Math.PI * k) / ui.n;
+        var tx = a * Math.cos(ka) * R, tz = a * Math.sin(ka) * R;
+        var wK = mouthActiveWeight(k);
+        var breathe = 1 + 0.08 * phraseVal * (k % 2 === 0 ? 1 : -1);
+        for (var f = 0; f < fibersPerThroat; f++) {
+          var fAng = (Engine.TAU * f) / fibersPerThroat;
+          var shimmer = 0.65 + 0.35 * Math.sin(fAng * 2 + wavePhase * (k % 2 === 0 ? 1 : -1));
+          for (var s = 0; s < fiberSegs; s++) {
+            var s0 = -1 + (2 * s) / fiberSegs;
+            var s1 = -1 + (2 * (s + 1)) / fiberSegs;
+            var rA = (waistR * breathe + (mouthR - waistR * breathe) * Math.pow(Math.abs(s0), 2.8)) * R;
+            var rB = (waistR * breathe + (mouthR - waistR * breathe) * Math.pow(Math.abs(s1), 2.8)) * R;
+            var tw0 = fAng + 0.16 * Math.sin(s0 * Math.PI * 0.5);
+            var tw1 = fAng + 0.16 * Math.sin(s1 * Math.PI * 0.5);
+
+            var alphaF = (0.05 + 0.95 * wK) * shimmer * (0.42 + 0.58 * (1 - Math.abs(s0) * 0.3)) * (1 - ui.lambda * 0.85);
+            var fr = ui.harmor ? 0.05 * alphaF : 0.22 * alphaF;
+            var fg = ui.harmor ? 0.95 * alphaF : 0.88 * alphaF;
+            var fb = ui.harmor ? 0.20 * alphaF : 0.74 * alphaF;
+
+            fpA[fOff] = tx + rA * Math.cos(tw0); fpA[fOff + 1] = s0 * H * 0.74; fpA[fOff + 2] = tz + rA * Math.sin(tw0);
+            fcA[fOff] = fr; fcA[fOff + 1] = fg; fcA[fOff + 2] = fb;
+            fOff += 3;
+            fpA[fOff] = tx + rB * Math.cos(tw1); fpA[fOff + 1] = s1 * H * 0.74; fpA[fOff + 2] = tz + rB * Math.sin(tw1);
+            fcA[fOff] = fr; fcA[fOff + 1] = fg; fcA[fOff + 2] = fb;
+            fOff += 3;
+          }
+        }
+      }
+      throatFiberPos.needsUpdate = true;
+      throatFiberCol.needsUpdate = true;
+
+      // 4. Update Floating Red (+) & Blue (-) Gaussian Rings + Travelling Throat Rings
+      for (var ri = 0; ri < mouthRings.length; ri++) {
+        var mr = mouthRings[ri];
+        var mAng = (Math.PI * mr.k) / ui.n;
+        var wM = mouthActiveWeight(mr.k);
+        var pulseR = 1 + 0.05 * Math.sin(wavePhase + mr.k);
+        mr.mesh.position.set(a * Math.cos(mAng) * R, (mr.isTop ? 1 : -1) * H * 0.74, a * Math.sin(mAng) * R);
+        mr.mesh.scale.setScalar(R * pulseR * (1 - ui.lambda * 0.55));
+        mr.mesh.material.opacity = (0.08 + 0.88 * wM) * (1 - ui.lambda * 0.85);
+        var isPosTop = (mr.k % 2 === 0);
+        var colHex = ui.harmor ? 0x39ff14 : ((mr.isTop ? isPosTop : !isPosTop) ? 0xff5a6e : 0x4da8ff);
+        mr.mesh.material.color.setHex(colHex);
+      }
+
+      for (var ti = 0; ti < travelRings.length; ti++) {
+        var tr = travelRings[ti];
+        var tAng = (Math.PI * tr.k) / ui.n;
+        var wT = mouthActiveWeight(tr.k);
+        var dir = (tr.k % 2 === 0) ? 1 : -1;
+        var uT = Engine.frac(ui.playT * 0.85 * dir + tr.phaseOff);
+        var yS = -0.68 + uT * 1.36;
+        var flareR = (waistR + (mouthR - waistR) * Math.pow(Math.abs(yS / 0.74), 2.8)) / (mouthR * 0.54);
+        tr.mesh.position.set(a * Math.cos(tAng) * R, yS * H, a * Math.sin(tAng) * R);
+        tr.mesh.scale.setScalar(R * flareR);
+        tr.mesh.material.opacity = Math.sin(uT * Math.PI) * 0.55 * wT * (1 - ui.lambda);
+      }
+
+      // 5. Update Luminous Golden Flux Orbs gliding smoothly along closed 3D loops
+      for (var oi = 0; oi < fluxOrbs.length; oi++) {
+        var orb = fluxOrbs[oi];
+        var lp2 = streamLoops[orb.loopIdx];
+        if (!lp2 || lp2.pts.length < 4) continue;
+        var wO = Math.max(mouthActiveWeight(lp2.src), lp2.dst >= 0 ? mouthActiveWeight(lp2.dst) : 0);
+        var uLoop = Engine.frac(ui.playT * 1.15 + orb.phaseOff);
+        var posF = uLoop * lp2.pts.length;
+        var idx0 = Math.floor(posF) % lp2.pts.length;
+        var idx1 = (idx0 + 1) % lp2.pts.length;
+        var fracP = posF - Math.floor(posF);
+        var qa = lp2.pts[idx0], qb = lp2.pts[idx1];
+        orb.sprite.position.set(
+          Engine.lerp(qa.x, qb.x, fracP) * R,
+          Engine.lerp(qa.yNorm, qb.yNorm, fracP) * H,
+          Engine.lerp(qa.z, qb.z, fracP) * R
+        );
+        var sz = (0.09 + 0.04 * Math.abs(phraseVal)) * R * (0.4 + 0.6 * wO);
+        orb.sprite.scale.set(sz, sz, 1);
+        orb.sprite.material.opacity = (0.06 + 0.90 * wO) * (1 - ui.lambda * 0.92);
+      }
+
+      // Smooth Staff phase rotation
+      staffRoot.rotation.y = rot;
+
+      // Optional Napkin-Ring Carrier & 4-Bit +X (0001) Overlay
+      carrierGroup.visible = ui.showSphere;
+      if (ui.showSphere) {
+        carrierOuterWire.scale.set(R, R, R * Math.max(0.004, 1 - ui.lambda));
+        carrierHalfRing.scale.setScalar(R);
+      }
+
+      bowGroup.visible = ui.showBow;
+      if (ui.showBow) {
+        var fb = Engine.fourBitOrbit({ r: R, f: 1, phaseRad: 0 }, ui.playT);
+        var writeTri = function (line, pX, pM, pE) {
+          var arr = line.geometry.attributes.position.array;
+          arr[0] = pX.x; arr[1] = pX.y; arr[2] = pX.z;
+          arr[3] = pM.x; arr[4] = pM.y; arr[5] = pM.z;
+          arr[6] = pE.x; arr[7] = pE.y; arr[8] = pE.z;
+          arr[9] = pX.x; arr[10] = pX.y; arr[11] = pX.z;
+          line.geometry.attributes.position.needsUpdate = true;
+        };
+        writeTri(bow1Line, fb.real1, fb.meridian1, fb.equator1);
+        writeTri(bow8Line, fb.real8, fb.meridian8, fb.equator8);
+        var sArr = sawLine.geometry.attributes.position.array;
+        for (var si = 0; si < 128; si++) {
+          var st = si / 127;
+          sArr[si * 3] = R * Engine.saw(Engine.TAU * st);
+          sArr[si * 3 + 1] = R * Engine.saw(Engine.TAU * st + Math.PI * 0.5);
+          sArr[si * 3 + 2] = 0;
+        }
+        sawLine.geometry.attributes.position.needsUpdate = true;
+      }
+
+      // Collapsing 2D BitWave Score Spline (emerges cleanly as lambda -> 1 or in +X 0001 PoV)
+      collapseLine.visible = (ui.lambda > 0.04) || (ui.cam === 'pov0001');
+      if (collapseLine.visible) {
+        var wArr = phW || compactRef.compactWave;
+        var cArr = collapseLine.geometry.attributes.position.array;
+        for (var ci = 0; ci < 128; ci++) {
+          var span = ((ci / 127) * 2 - 1) * R;
+          var yV = wArr[ci] * R * 0.90;
+          if (ui.cam === 'pov0001') {
+            cArr[ci * 3] = 0; cArr[ci * 3 + 1] = yV; cArr[ci * 3 + 2] = -span;
+          } else {
+            cArr[ci * 3] = span; cArr[ci * 3 + 1] = yV; cArr[ci * 3 + 2] = 0;
+          }
+        }
+        collapseLine.geometry.attributes.position.needsUpdate = true;
+      }
+
+      controls.autoRotate = ui.autoOrbit && ui.cam === 'chime';
+      controls.update();
+      renderer.render(scene, camera);
+    }
+
+    drawStaffScope(series, tc);
+    drawConformalScope(ui.playing ? (ui.playT * Engine.TAU * 0.25) : 0);
+
+    // ---- Telemetry ----
+    $('telV').textContent = tc.V.toFixed(3);
+    $('telH').textContent = tc.H.toFixed(3);
+    $('telEta').textContent = tc.eta.toFixed(3);
+    var pct = (tc.areaParityRatio * 100).toFixed(1);
+    var dbStr = Number.isFinite(tc.areaParityDb) ? (tc.areaParityDb.toFixed(2) + ' dB') : '−∞ dB';
+    $('telParity').textContent = pct + '% (' + dbStr + ')';
+    $('telSeriesErr').textContent = series.absError.toExponential(1);
+    $('telHarmList').textContent = [1, 3, 5, 7].map(function (o) { return o * ui.n; }).join(', ');
+    $('telAntiNull').textContent = antiNullErr.toExponential(1);
+    $('telInvErr').textContent = invErr.toExponential(1);
+
+    var pTag = $('peakTag');
+    pTag.classList.toggle('peak', tc.isHalfPowerPeak);
+    pTag.textContent = tc.isHalfPowerPeak
+      ? '★ −3 dB PIPE PARITY (50% · 1:1)'
+      : ('F_' + ui.n + '(w) · ' + (2 * ui.n) + ' THROATS · H=' + tc.H.toFixed(2));
+
+    latestState = {
+      ready: true,
+      n: ui.n,
+      throats: 2 * ui.n,
+      voice: ui.voice,
+      soloMix: ui.soloMix,
+      R: effR,
+      eta: effEta,
+      H: tc.H,
+      isHalfPowerPeak: tc.isHalfPowerPeak,
+      areaParityRatio: tc.areaParityRatio,
+      antiNullErr: antiNullErr,
+      invErr: invErr,
+      seriesErr: series.absError,
+      compactHex: compactRef.compactHex,
+      povCorrelation: compactRef.povCorrelation
+    };
+
+    if (!document.body.dataset.spikeReady) {
+      document.body.dataset.spikeReady = 'true';
+    }
+    requestAnimationFrame(frame);
+  }
+
+  window.wormholeWindchime = {
+    getState: function () { return latestState; },
+    setCamera: setCameraPreset
+  };
+
+  requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>

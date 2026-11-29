@@ -23,6 +23,7 @@
       ModMatrix = Harmony.ModMatrix,
       ChimeRack = Harmony.ChimeRack,
       GroverLens = Harmony.GroverLens,
+      SeedFormula = Harmony.SeedFormula,
       AgentCore = Harmony.AgentCore;   // js/agent-core.js — the ONE shared agent layer
 
   var SAMPLES = 3200;
@@ -82,6 +83,8 @@
     floorBpm: 120,         // §10 tempo (BPM) governing BPM beat snaps
     floorBeats: 4,         // §10 default beat snap (1 Bar = 4 beats)
     floorZoomLog: 0.7295,  // §10.5 continuous logarithmic RX Time Zoom [0..1] <-> [16ms..12s] (routable in Mod & Logic)
+    floorTimeOct: 0,       // §5.11 dyadic Floor Time-Zoom octave shift ζ ∈ [-64, +24] (T = T_fine · 2^ζ)
+    xiLock: false,         // §5.11 Observer Lock: σ + log₂T = 0 (Ξ = 2^σ·T = 1.00× across all 64 Sentinel octaves)
     floorScopeView: 'eq',  // §10.5 'eq' (MiniMeters EQ / Active Slice) | 'pcm' (RX 11 PCM Needle Groove)
     formulas: {
       x: 'r*cos(TAU*f*t+phase)',
@@ -107,6 +110,7 @@
       floorWt: false,
       conductiveMesh: false,
       harmorVoid: false,
+      seedFormula: false,
       magnifier: false,
       ghostRef: false,
       refWaves: false,
@@ -464,6 +468,9 @@
       var d = (AgentCore && typeof AgentCore.defaultState === 'function') ? AgentCore.defaultState() : null;
       state.sentinelOctave = 0;
       state.sentinelAuto = false;
+      state.floorTimeOct = 0;
+      state.floorZoomLog = 0.7295;
+      state.xiLock = false;
       state.clefRoundM = 0;
       state.lcsReduce = false;
       state.tunerMode = 'ratio';
@@ -640,6 +647,21 @@
       $('btnSentinelAuto').classList.toggle('active', !!state.sentinelAuto);
     }
 
+    if (Engine.stateSpaceScale) {
+      var stSp = Engine.stateSpaceScale(state);
+      if ($('floorTimeOut')) {
+        $('floorTimeOut').textContent = stSp.timeLabel;
+        $('floorTimeOut').classList.toggle('nonzero', stSp.floorZoomActive);
+        $('floorTimeOut').dataset.hintDetail =
+          'Ξ=' + stSp.xiLabel + ' · T=' + stSp.timeLabel +
+          ' · Φ=' + stSp.radiancePotential.toFixed(2) +
+          ' · ' + (stSp.isObserverLocked && !stSp.isIdle ? 'LOCK (σ+log₂T=0)' : stSp.regime);
+      }
+      if ($('btnXiLock')) {
+        $('btnXiLock').classList.toggle('active', !!state.xiLock);
+      }
+    }
+
     var rm = sent.roundM;
     if ($('clefMOut')) {
       $('clefMOut').innerHTML = '&times;2<sup>' + rm + '</sup>';
@@ -670,6 +692,10 @@
       if (hStep.action !== 'hold') {
         var factor = (hStep.action === 'clef_up') ? 0.5 : 2.0;
         state.sentinelOctave = hStep.nextSigma;
+        if (state.xiLock) {
+          state.floorTimeOct = -state.sentinelOctave;
+          state.floorZoomLog = 0.7295;
+        }
         state.r = Engine.clamp(hStep.scaledRadius, 0.3, 2.6);
         state.rIn = Engine.clamp(Math.fround((state.rIn || 0) * factor), 0, Math.min(2.4, state.r));
         if (state.lockVolume && state.lockedR0) {
@@ -866,9 +892,15 @@
     });
   });
 
-  // ---- Stage 1: Sentinel Outer Register (σ), Clef m Round & Lowest-Common-Structure ----
+  // ---- Stage 1 & Stage 5H: Sentinel Outer Register (σ), Floor Time-Zoom (T) & Observer Lock (Ξ=1) ----
   function stepSentinelOctave(delta) {
     state.sentinelOctave = Engine.clamp((state.sentinelOctave || 0) + delta, -24, 64);
+    if (state.xiLock) {
+      state.floorTimeOct = -state.sentinelOctave;
+      state.floorZoomLog = 0.7295;
+      if (ModMatrix && ModMatrix.captureBase) ModMatrix.captureBase(state, 'floorZoomLog');
+      if (typeof syncFloorUI === 'function') syncFloorUI();
+    }
     updateSentinelReadout();
     bump();
   }
@@ -877,6 +909,11 @@
   if ($('sentinelOctOut')) {
     $('sentinelOctOut').addEventListener('dblclick', function () {
       state.sentinelOctave = 0;
+      if (state.xiLock) {
+        state.floorTimeOct = 0;
+        state.floorZoomLog = 0.7295;
+        if (typeof syncFloorUI === 'function') syncFloorUI();
+      }
       updateSentinelReadout();
       bump();
     });
@@ -885,6 +922,40 @@
     $('btnSentinelAuto').addEventListener('click', function () {
       state.sentinelAuto = !state.sentinelAuto;
       updateSentinelReadout();
+      bump();
+    });
+  }
+
+  function stepFloorTimeOctave(delta) {
+    state.xiLock = false;
+    state.floorTimeOct = Engine.clamp((state.floorTimeOct || 0) + delta, -64, 24);
+    updateSentinelReadout();
+    if (typeof syncFloorUI === 'function') syncFloorUI();
+    bump();
+  }
+  if ($('btnFloorTimeDown')) $('btnFloorTimeDown').addEventListener('click', function () { stepFloorTimeOctave(-1); });
+  if ($('btnFloorTimeUp')) $('btnFloorTimeUp').addEventListener('click', function () { stepFloorTimeOctave(1); });
+  if ($('floorTimeOut')) {
+    $('floorTimeOut').addEventListener('dblclick', function () {
+      state.xiLock = false;
+      state.floorTimeOct = 0;
+      state.floorZoomLog = 0.7295;
+      if (ModMatrix && ModMatrix.captureBase) ModMatrix.captureBase(state, 'floorZoomLog');
+      updateSentinelReadout();
+      if (typeof syncFloorUI === 'function') syncFloorUI();
+      bump();
+    });
+  }
+  if ($('btnXiLock')) {
+    $('btnXiLock').addEventListener('click', function () {
+      state.xiLock = !state.xiLock;
+      if (state.xiLock) {
+        state.floorTimeOct = -(state.sentinelOctave || 0);
+        state.floorZoomLog = 0.7295;
+        if (ModMatrix && ModMatrix.captureBase) ModMatrix.captureBase(state, 'floorZoomLog');
+      }
+      updateSentinelReadout();
+      if (typeof syncFloorUI === 'function') syncFloorUI();
       bump();
     });
   }
@@ -1383,6 +1454,14 @@
     var condBar = $('conductiveMeshBar');
     if (condBar) {
       condBar.hidden = !state.toggles.conductiveMesh;
+    }
+    var seedDock = $('seedFormulaDock');
+    if (seedDock) {
+      var showSeed = !!state.toggles.seedFormula;
+      seedDock.hidden = !showSeed;
+      if (!showSeed && SeedFormula && typeof SeedFormula.setExpanded === 'function' && SeedFormula.isExpanded && SeedFormula.isExpanded()) {
+        SeedFormula.setExpanded(false);
+      }
     }
     document.querySelectorAll('.cond-mode-btn[data-cmode]').forEach(function (b) {
       b.classList.toggle('active', b.getAttribute('data-cmode') === (state.conductiveMode || 'wave'));
@@ -1889,8 +1968,11 @@
       $('floorZoomSlider').value = String(state.floorZoomLog);
     }
     if ($('floorZoomOut') && Engine.floorZoomSec && Engine.fmtZoomSec) {
-      $('floorZoomOut').textContent = Engine.fmtZoomSec(Engine.floorZoomSec(state.floorZoomLog));
+      $('floorZoomOut').textContent = Engine.stateSpaceScale
+        ? Engine.stateSpaceScale(state).timeLabel
+        : Engine.fmtZoomSec(Engine.floorZoomSec(state.floorZoomLog));
     }
+    updateSentinelReadout();
     document.querySelectorAll('.floor-scope-btn[data-fscope]').forEach(function (b) {
       b.classList.toggle('active', b.getAttribute('data-fscope') === (state.floorScopeView || 'eq'));
     });
@@ -2479,9 +2561,11 @@
   }
   if ($('floorZoomSlider')) {
     $('floorZoomSlider').addEventListener('input', function () {
+      state.xiLock = false;
       state.floorZoomLog = Engine.clamp(parseFloat($('floorZoomSlider').value) || 0.7295, 0, 1);
       if (ModMatrix && ModMatrix.captureBase) ModMatrix.captureBase(state, 'floorZoomLog');
       syncFloorUI();
+      bump();
     });
   }
   document.querySelectorAll('.floor-scope-btn[data-fscope]').forEach(function (btn) {
@@ -2676,6 +2760,9 @@
       stretchMode: state.stretchMode || 'off',
       sentinelOctave: state.sentinelOctave || 0,
       sentinelAuto: !!state.sentinelAuto,
+      floorTimeOct: state.floorTimeOct || 0,
+      floorZoomLog: baseOrState('floorZoomLog') != null ? baseOrState('floorZoomLog') : 0.7295,
+      xiLock: !!state.xiLock,
       clefRoundM: state.clefRoundM || 0,
       lcsReduce: !!state.lcsReduce,
       tunerMode: state.tunerMode || 'ratio',
@@ -2739,6 +2826,10 @@
       state.stretchMode = patch.stretchMode || 'off';
       state.sentinelOctave = Engine.clamp(Math.round(patch.sentinelOctave || 0), -24, 64);
       state.sentinelAuto = !!patch.sentinelAuto;
+      state.floorTimeOct = Engine.clamp(Math.round(patch.floorTimeOct || 0), -64, 24);
+      state.floorZoomLog = (typeof patch.floorZoomLog === 'number' && isFinite(patch.floorZoomLog))
+        ? Engine.clamp(patch.floorZoomLog, 0, 1) : 0.7295;
+      state.xiLock = !!patch.xiLock;
       state.clefRoundM = Engine.clamp(Math.round(patch.clefRoundM || 0), 0, 12);
       state.lcsReduce = !!patch.lcsReduce;
       state.tunerMode = (patch.tunerMode === 'note') ? 'note' : 'ratio';
@@ -2881,15 +2972,49 @@
     if (p.hints) {
       if (p.hints.sliceGrid != null) state.toggles.sliceGrid = p.hints.sliceGrid;
       if (p.hints.cutaway != null) state.toggles.cutaway = p.hints.cutaway;
+      if (p.hints.surface != null) state.toggles.surface = p.hints.surface;
+      if (p.hints.wireframe != null) state.toggles.wireframe = p.hints.wireframe;
+      if (p.hints.conductiveMesh != null) state.toggles.conductiveMesh = p.hints.conductiveMesh;
+      if (p.hints.grid != null) state.toggles.grid = p.hints.grid;
+      if (p.hints.axes != null) state.toggles.axes = p.hints.axes;
+      if (p.hints.radiusVec != null) state.toggles.radiusVec = p.hints.radiusVec;
+      if (p.hints.realTrace != null) state.toggles.realTrace = p.hints.realTrace;
       if (p.hints.magnifier != null) state.toggles.magnifier = p.hints.magnifier;
       if (p.hints.fourBitOrbit != null) state.toggles.fourBitOrbit = p.hints.fourBitOrbit;
+      if (p.hints.resonanceMode != null) state.toggles.resonanceMode = p.hints.resonanceMode;
+      if (p.hints.seedFormula != null) state.toggles.seedFormula = p.hints.seedFormula;
       state.toggles.strobeN = !!p.hints.strobeN;
       if (p.hints.magFocus) state.magFocus = p.hints.magFocus;
       if (p.hints.twinMode) setTwinMode(p.hints.twinMode);
     }
 
+    if (p.stateSpace) {
+      if (p.stateSpace.sentinelOctave != null) state.sentinelOctave = Engine.clamp(Math.round(p.stateSpace.sentinelOctave), -24, 64);
+      if (p.stateSpace.floorTimeOct != null) state.floorTimeOct = Engine.clamp(Math.round(p.stateSpace.floorTimeOct), -64, 24);
+      if (p.stateSpace.floorZoomLog != null) state.floorZoomLog = Engine.clamp(Number(p.stateSpace.floorZoomLog), 0, 1);
+      if (p.stateSpace.xiLock != null) state.xiLock = !!p.stateSpace.xiLock;
+      if (typeof syncFloorUI === 'function') syncFloorUI();
+    } else if (state._presetInjectedMod) {
+      state.sentinelOctave = 0;
+      state.floorTimeOct = 0;
+      state.floorZoomLog = 0.7295;
+      state.xiLock = false;
+      if (typeof syncFloorUI === 'function') syncFloorUI();
+    }
+
     syncParamUI();
-    if (ModMatrix && typeof ModMatrix.captureBase === 'function') ModMatrix.captureBase(state);
+    if (ModMatrix) {
+      if (p.mod && typeof ModMatrix.importState === 'function') {
+        ModMatrix.importState(p.mod, state);
+        state._presetInjectedMod = true;
+      } else {
+        if (state._presetInjectedMod && typeof ModMatrix.clearRoutes === 'function') {
+          ModMatrix.clearRoutes();
+          state._presetInjectedMod = false;
+        }
+        if (typeof ModMatrix.captureBase === 'function') ModMatrix.captureBase(state);
+      }
+    }
     syncHudToggles();
     syncMagChips();
     if (slots && state.activeSlot && !isRestoringSlot) {
@@ -3595,7 +3720,9 @@
 
     var sentBar = $('resSentinelBar');
     if (sentBar && Engine.sentinelRegister) {
-      var showSent = (state.sentinelOctave !== 0) || (state.clefRoundM > 0) || !!state.lcsReduce;
+      var stSpBar = Engine.stateSpaceScale ? Engine.stateSpaceScale(state) : null;
+      var showSent = (state.sentinelOctave !== 0) || (state.clefRoundM > 0) || !!state.lcsReduce ||
+        !!(stSpBar && stSpBar.floorZoomActive);
       sentBar.hidden = !showSent;
       if (showSent) {
         var sr = Engine.sentinelRegister(state, { samples: SAMPLES });
@@ -3603,10 +3730,14 @@
           ? sr.Rsent.toFixed(2)
           : (sr.Runit.toFixed(2) + '·' + sr.scaleTag);
         if ($('resSentinelScale')) {
-          $('resSentinelScale').textContent = 'R_sent=' + rTxt;
+          $('resSentinelScale').textContent = (stSpBar && stSpBar.floorZoomActive)
+            ? ('T=' + stSpBar.timeLabel + ' · Φ=' + stSpBar.radiancePotential.toFixed(2))
+            : ('R_sent=' + rTxt);
         }
         if ($('resSentinelPitch')) {
-          if (sr.sigma !== 0) {
+          if (stSpBar && stSpBar.floorZoomActive) {
+            $('resSentinelPitch').textContent = 'Ξ=' + stSpBar.xiLabel;
+          } else if (sr.sigma !== 0) {
             var pSign = sr.pitchOctaveShift > 0 ? '+' : '';
             $('resSentinelPitch').textContent = 'Pitch ' + pSign + sr.pitchOctaveShift + ' oct';
           } else {
@@ -3615,7 +3746,10 @@
         }
         var hEl = $('resSentinelHorizon');
         if (hEl) {
-          if (sr.lcsReduce && sr.lcs.gcd > 1) {
+          if (stSpBar && stSpBar.floorZoomActive) {
+            hEl.textContent = stSpBar.isObserverLocked ? 'Ξ=1 LOCK' : stSpBar.regime;
+            hEl.className = 'horizon-chip' + (stSpBar.isObserverLocked ? ' lcs' : (stSpBar.beyondHorizon ? ' warn' : ''));
+          } else if (sr.lcsReduce && sr.lcs.gcd > 1) {
             hEl.textContent = 'LCS ÷' + sr.lcs.gcd;
             hEl.className = 'horizon-chip lcs';
           } else if (sr.horizon.state === 'beyond_nyquist') {
@@ -4040,6 +4174,10 @@
   // ---- Keyboard Studio Shortcuts ----
   window.addEventListener('keydown', function (ev) {
     if (ev.key === 'Escape') {
+      if (SeedFormula && SeedFormula.isExpanded && SeedFormula.isExpanded()) {
+        SeedFormula.setExpanded(false);
+        return;
+      }
       if (ChimeRack && ChimeRack.getView && ChimeRack.getView() !== 'stage') {
         ChimeRack.setView('stage');
         return;
@@ -4115,6 +4253,10 @@
       bump();
     } else if (ev.key === 'k' || ev.key === 'K') {
       state.toggles.conductiveMesh = !state.toggles.conductiveMesh;
+      syncHudToggles();
+      bump();
+    } else if (ev.key === 'e' || ev.key === 'E') {
+      state.toggles.seedFormula = !state.toggles.seedFormula;
       syncHudToggles();
       bump();
     } else if (ev.key === 'm' || ev.key === 'M') {
@@ -4194,6 +4336,21 @@
         }
       });
     }
+    if (SeedFormula && typeof SeedFormula.init === 'function') {
+      SeedFormula.init({
+        getState: function () { return state; },
+        onHide: function () {
+          state.toggles.seedFormula = false;
+          syncHudToggles();
+          bump();
+        },
+        onSeedAction: function () {
+          syncParamUI();
+          syncHudToggles();
+          bumpAnimated();
+        }
+      });
+    }
     if (START_THEATRE) {
       theatreMode = true;
       syncDisplayModeUI();
@@ -4232,7 +4389,9 @@
       if (stepAutoLane(autoLanes.orderN, dt)) autoMoved = true;
       if (stepAutoLane(autoLanes.phase, dt)) autoMoved = true;
       if (state.toggles.animate) {
-        state.playT = (state.playT + dt * PLAY_SPEED) % 1;
+        var ssClk = Engine.stateSpaceScale ? Engine.stateSpaceScale(state) : null;
+        var clkMul = ssClk ? ssClk.clockRate : 1;
+        state.playT = (state.playT + dt * PLAY_SPEED * clkMul) % 1;
       }
       if (ModMatrix && typeof ModMatrix.evaluate === 'function') {
         var modRes = ModMatrix.evaluate(state, state.playT, dt);
@@ -4269,10 +4428,21 @@
         floorFieldData = Engine.projectTankToFloorField(ensureFloorTank(), state, state.playT, {
           step: !!(state.toggles.animate && !state.staticMode)
         });
+        state._lastTankInfo = {
+          metrics: floorFieldData.tankMetrics,
+          viscosity: floorFieldData.tankViscosity,
+          refractive: floorFieldData.tankRefractive,
+          boundary: floorFieldData.tankBoundary,
+          eta: floorFieldData.eta,
+          alpha: floorFieldData.alpha
+        };
       } else {
+        state._lastTankInfo = null;
         var audioOpts = (FloorView && FloorView.getAudioOptions) ? FloorView.getAudioOptions(state) : null;
         floorFieldData = Engine.floorField(state, state.playT, audioOpts || undefined);
       }
+    } else {
+      state._lastTankInfo = null;
     }
 
     // Always render Hero 3D Sphere + Zoom Lens (when open) + Multi-Chime Front f(x) Rack/Menu (when active)
@@ -4290,9 +4460,12 @@
     var condOut = $('conductiveInfoOut');
     if (condOut && state.toggles.conductiveMesh && state._lastConductiveInfo) {
       var ci = state._lastConductiveInfo;
+      var radTxt = (ci.radiancePotential != null && Math.abs(ci.radiancePotential - 1) > 0.01)
+        ? (' · Φ ' + ci.radiancePotential.toFixed(2))
+        : '';
       condOut.textContent = 'uᵀLu ' + ci.metrics.dirichletEnergy.toFixed(2) +
         ' · ' + (ci.dominantBand ? ci.dominantBand.label : 'Y0,0') +
-        ' · ηˡ ' + ci.transmissionPct + '%';
+        ' · ηˡ ' + ci.transmissionPct + '%' + radTxt;
     }
     Magnifier2D.update(state, state.playT);
     if (ChimeRack && typeof ChimeRack.update === 'function') {
@@ -4317,6 +4490,9 @@
 
     updateReadouts(ph);
     updateBitInspector(ph);
+    if (SeedFormula && typeof SeedFormula.update === 'function') {
+      SeedFormula.update(state, state.playT);
+    }
 
     // Verify single-source-of-truth cross-view invariant
     var m = window.__scene3dPoint;

@@ -7,6 +7,28 @@ release artifact in this repo is the agent layer (commit `78386a9`, tag `agent-l
 Open any page directly (`file://` works — classic scripts, no server needed) or serve the repo
 root and browse `/spike/`.
 
+## `wormhole-windchime.html` — Stage 5D The Harmonic Staff $F_n(w)$: Fluid Wormhole Windchime & `V − NOT(Voice)` (§5.8)
+
+Standalone 3D analytic conformal R&D prototype driven by the pure §5.8 math in `js/engine.js`
+(`windchimeStaffPotential`, `windchimeHarmonicSeries`, `windchimeStaffStreamline`,
+`solveThroatLockVR`, `throatCalculus`, `bitwaveCompactSaw`):
+
+- **One Analytic Harmonic Staff ($F_n(w) = \ln((w^n - a^n)/(w^n + a^n))$):**
+  Generates both luminous dotted conformal sheets (top + free bottom mirror), $2n$ flared
+  Ellis/catenoid throat fiber veils ($2$ Antipodal, $4$ Quadray, $6$ Hex Chime, $8$ Octal),
+  red `+` / blue `−` Gaussian mouth rings, traveling throat rings, and closed 3D electric-field
+  streamline loops with gliding golden flux orbs — zero bolted-on cylinder meshes.
+- **Musical Staff Composition (`SOLO = V − μ·NOT(Voice)`):**
+  Modulates Key/Symmetry ($n$), Dynamics/Rubato Breath ($\eta(t)$ along the exact `Lock V`
+  Ellis hyperbola $R = \sqrt{H^2 + r_0^2}$ and its $-3\text{ dB}$ 1:1 pipe area peak), Tempo,
+  and live subtractive voice isolation (`Full Staff V`, `Solo Pipe 1`, `Dipole Pair`, `+ Choir`,
+  and individual Ramanujan odd-harmonic overtones $\frac{-2}{2m+1}(a/w)^{n(2m+1)}$) while
+  ghosting `NOT(Voice)` in real time.
+- **BitWave $W(N)\to W(N/2)$ Compaction & `+X (0001)` PoV Duality:**
+  One-click `+X (0001)` camera snap aligns the edge-on `1111 ↔ 0000` `Sawtooth Wrap` spine and
+  diagonal 4-Bit Violin Bow ramps with the compacted 64-bit BitWave Sine-Saw `89ACDEEF00112356`,
+  plus smooth Harmor Void Collapse ($\lambda: 0 \to 1$).
+
 ## `violin-bow-collapse.html` — Stage 4b-2 Harmor Void collapse ($\lambda$) & 4-bit Violin Bow Richter-Yaw (§§5.6–5.7)
 
 Standalone Harmor Void (`#000000` silence + luminous green) R&D prototype driven by the pure

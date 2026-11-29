@@ -258,6 +258,12 @@
     var hi = p.hints || {};
     if (hi.sliceGrid != null) st.toggles.sliceGrid = hi.sliceGrid;
     if (hi.cutaway != null) st.toggles.cutaway = hi.cutaway;
+    if (hi.surface != null) st.toggles.surface = hi.surface;
+    if (hi.wireframe != null) st.toggles.wireframe = hi.wireframe;
+    if (hi.grid != null) st.toggles.grid = hi.grid;
+    if (hi.axes != null) st.toggles.axes = hi.axes;
+    if (hi.radiusVec != null) st.toggles.radiusVec = hi.radiusVec;
+    if (hi.realTrace != null) st.toggles.realTrace = hi.realTrace;
     if (hi.magnifier != null) st.toggles.magnifier = hi.magnifier;
     if (hi.fourBitOrbit != null) st.toggles.fourBitOrbit = hi.fourBitOrbit;
     st.toggles.strobeN = !!hi.strobeN;

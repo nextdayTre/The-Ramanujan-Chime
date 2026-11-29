@@ -163,6 +163,16 @@
           <button type="button" id="btnSentinelAuto" class="sent-auto-btn" data-hint="sentinel_auto">Auto</button>
         </div>
 
+        <div class="sentinel-row mono" data-hint="floorTime">
+          <span class="sentinel-lbl">Floor T</span>
+          <div class="sentinel-step">
+            <button type="button" id="btnFloorTimeDown" class="sent-btn" aria-label="Zoom Floor time finer (−1 octave)">&minus;</button>
+            <span id="floorTimeOut" class="sent-val" title="Double-click to reset Floor Time-Zoom to 2.00s">2.00s</span>
+            <button type="button" id="btnFloorTimeUp" class="sent-btn" aria-label="Zoom Floor time wider (+1 octave)">+</button>
+          </div>
+          <button type="button" id="btnXiLock" class="sent-auto-btn" data-hint="xi_lock">&Xi;=1</button>
+        </div>
+
         <!-- Archimedes Axial Slice z/R (Routable Target) -->
         <div class="param-row" data-mod-target="archimedesZNorm" data-hint="sliceZ">
           <div class="param-head">
@@ -476,6 +486,7 @@
           <button type="button" class="hud-pill cam-btn" data-cam="front" title="Snap straight onto the internal 2D f(x)/x slice plane">Front f(x)</button>
           <button type="button" class="hud-pill cam-btn" data-cam="top">Top XZ</button>
           <button type="button" class="hud-pill active" data-toggle="autoRotate" data-agent-toggle="autoRotate">Orbit</button>
+          <button type="button" class="hud-pill accent-emerald" data-toggle="seedFormula" id="btnSeedFormula" title="Toggle Bijective Seed Formula HUD (V ⇄ R_W · E key)">&Sigma; Seed</button>
         </div>
       </div>
 
@@ -755,6 +766,98 @@
           <div id="chimeMenuPresetSec" class="chime-menu-sec">
             <div class="chime-menu-sec-head mono">CHIME PRESET LIBRARY &mdash; CLICK TO LOAD &middot; (+) TO SPAWN</div>
             <div id="chimeMenuPresetGrid" class="chime-menu-grid"></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Floating Gestalt Monad Score (Chime V ⇄ BitWave R_W · hidden by default · toggle via Σ Seed / E key) -->
+      <div id="seedFormulaDock" class="seed-formula-dock" hidden>
+        <!-- Unfolded Manim-Style Gestalt Dual Sheet (click Monad to unfold; Esc or × compacts) -->
+        <div id="seedDrawer" class="seed-drawer" hidden>
+          <div class="sf-drawer-head">
+            <span class="sf-side-tag sf-side-a">GESTALT MONAD &middot; ORIGIN 0 &#8644; &infin;</span>
+            <span id="sfDrawerBridge" class="sf-bridge-pill mono">Auto Key &middot; V&#8323;</span>
+            <button type="button" id="btnSfClose" class="grv-close" title="Compact Monad Sheet (Esc)">&times;</button>
+          </div>
+
+          <!-- Musical Key-Change Selector (Auto chooses fewest accidentals; tap any key to compare equivalent perspectives) -->
+          <div class="gm-key-bar mono" id="gmKeyBar" role="tablist" aria-label="Gestalt Monad Musical Key">
+            <button type="button" class="gm-key-btn active" data-gmkey="auto" title="Auto Key: Chime chooses the cleanest key with fewest accidentals">Auto</button>
+            <button type="button" class="gm-key-btn" data-gmkey="V3" title="Hollow Sphere Volumetric Seed V₃ · Live Archimedes Slice A(z) when Resonance is active">V&#8323;</button>
+            <button type="button" class="gm-key-btn" data-gmkey="lockV" title="Isochoric Lock-V Staff (R³ − r³ = R₀³)">Lock V</button>
+            <button type="button" class="gm-key-btn" data-gmkey="conj" title="Conjugate Real Trace ½(P + P̄) = Re(P) · xⁿ ± x⁻ⁿ">P&#772;</button>
+            <button type="button" class="gm-key-btn" data-gmkey="null" title="Antipodal Phase Null P + (−P) = 0">−P</button>
+            <button type="button" class="gm-key-btn" data-gmkey="selfSim" title="Dimensional Self-Similarity 1 − ηᵈ = η (ψ / φ / 2)">&alpha;<sup>d</sup></button>
+            <button type="button" class="gm-key-btn" data-gmkey="collapse" title="Continuous Dimensional Descent d = 3 − 2λ">d(&lambda;)</button>
+            <button type="button" class="gm-key-btn" data-gmkey="clef" title="State-Space Scale 8^σ · Ξ = 2^σ·T">8<sup>&sigma;</sup>&middot;T</button>
+            <button type="button" class="gm-key-btn" data-gmkey="delta" title="Dirac Impulse Origin δ₀ ⇄ ∞ & Gray Edge Δₓ">&delta;&#8644;&infin;</button>
+          </div>
+
+          <!-- Dimensional Self-Similarity Triad: 1 − ηᵈ = η across d = 3 (ψ), d = 2 (φ), d = 1 (2) -->
+          <div class="gm-triad mono" id="gmTriad">
+            <span class="gm-triad-eq gm-serif">1 &minus; <i>&eta;</i><sup><i>d</i></sup> = <i>&eta;</i></span>
+            <span class="gm-anchor" data-anchor="d3"><b>d=3</b> &psi; 1.466 <em>662&cent;</em></span>
+            <span class="gm-anchor" data-anchor="d2"><b>d=2</b> &phi; 1.618 <em>833&cent;</em></span>
+            <span class="gm-anchor" data-anchor="d1"><b>d=1</b> 2:1 <em>1200&cent;</em></span>
+          </div>
+
+          <div class="sf-ladder mono">
+            <div class="sf-ladder-row" data-rung="0" title="0th Rung: Volumetric Seed V ⇄ Circular Sine Carrier R_W">
+              <div class="sf-cell-a"><span class="sf-r-name">0 &middot; Volume V</span><b class="sf-c-expr gm-serif"><i>V</i> = <sup>4</sup>&frasl;<sub>3</sub>&pi;(<i>R</i>&sup3;&minus;<i>r</i>&sup3;)</b><em class="sf-c-val">3.81</em></div>
+              <span class="sf-nexus">0&harr;0</span>
+              <div class="sf-cell-b"><span class="sf-b-expr">+sin &theta; &middot; R_W</span><b class="sf-b-hex">8ADEFEDA85210125</b></div>
+            </div>
+            <div class="sf-ladder-row" data-rung="1" title="1st Rung: Surface Flux ±4πq & Lock-V Jacobian η² ⇄ +90° Quadrature rol(R_W, W/4)">
+              <div class="sf-cell-a"><span class="sf-r-name">1 &middot; Surface Flux &part;V</span><b class="sf-c-expr gm-serif">&plusmn;4&pi;(<i>R</i>&sup2;, &minus;<i>r</i>&sup2;)</b><em class="sf-c-val">&eta;&sup2;=0.20</em></div>
+              <span class="sf-nexus">1&harr;1</span>
+              <div class="sf-cell-b"><span class="sf-b-expr">+cos &theta; &middot; rol(W/4)</span><b class="sf-b-hex">FEDA852101258ADE</b></div>
+            </div>
+            <div class="sf-ladder-row" data-rung="2" title="2nd Rung: Circumference 2πR, Surface Tension 2γ/R & Triad ⇄ 180° Inverse rol(R_W, W/2)">
+              <div class="sf-cell-a"><span class="sf-r-name">2 &middot; Circumf. / Tension &part;&sup2;V</span><b class="sf-c-expr gm-serif">8&pi;<i>R</i>, &minus;8&pi;<i>r</i> &rarr; 2&pi;<i>R</i></b><em class="sf-c-val">C=6.28</em></div>
+              <span class="sf-nexus">2&harr;2</span>
+              <div class="sf-cell-b"><span class="sf-b-expr">&minus;sin &theta; &middot; rol(W/2)</span><b class="sf-b-hex">852101258ADEFEDA</b></div>
+            </div>
+            <div class="sf-ladder-row" data-rung="3" title="3rd Rung: Pure π Antipodal Null ±8π → 0 ⇄ −90° Anti-Quadrature ror(R_W, W/4)">
+              <div class="sf-cell-a"><span class="sf-r-name">3 &middot; Pure &pi; Null &part;&sup3;V</span><b class="sf-c-expr gm-serif">+8&pi; &minus; 8&pi; = 0</b><em class="sf-c-val">0x40490FDB</em></div>
+              <span class="sf-nexus">3&harr;3</span>
+              <div class="sf-cell-b"><span class="sf-b-expr">&minus;cos &theta; &middot; ror(W/4)</span><b class="sf-b-hex">01258ADEFEDA8521</b></div>
+            </div>
+            <div class="sf-ladder-row sf-row-close" data-rung="4" title="4th Rung: Nilpotent Radial Closure ∂⁴V ≡ 0 ⇄ Cyclic Z₄ Phase Closure rol(R_W, W) ≡ R_W">
+              <div class="sf-cell-a"><span class="sf-r-name">4 &middot; Closure</span><b class="sf-c-expr gm-serif">&part;<sup>4</sup><i>V</i> &equiv; 0</b><em class="sf-c-val">Nilpotent</em></div>
+              <span class="sf-nexus">4&harr;4</span>
+              <div class="sf-cell-b"><span class="sf-b-expr">+sin &theta; &middot; rol(W) &equiv; R_W</span><b class="sf-b-hex">8ADEFEDA85210125</b></div>
+            </div>
+          </div>
+
+          <div class="sf-meta-grid mono">
+            <div class="sf-meta-item"><span id="sfTwinChime">V&#8324; Twins: &minus;P Null &amp; P&#772; Conj</span><em id="sfRadiusLine">R=1.00 &middot; &Oslash;=2.00 &middot; C=6.28 &middot; &Delta;=0.55</em></div>
+            <div class="sf-meta-item sf-meta-b"><span id="sfTwinBw">0th&oplus;2nd = 0FFFFFFF&hellip;</span><em id="sfDiscLine">&Delta;&#8339;=27311372D731137D &middot; P+~P+1=0</em></div>
+          </div>
+
+          <div class="sf-actions mono">
+            <button type="button" id="btnSfFold" class="mag-chip" title="Toggle BitWave Natural Fold Δ_W (W(128)→W(64) = 89ACDEEF00112356 across ∞)">Fold &Delta;<sub>W</sub></button>
+            <button type="button" id="btnSfBreathe" class="mag-chip" title="Run Mod &amp; Logic BW Collapse LFO to breathe 3D V ⇄ 2D R_W live">Breathe V&#8644;R<sub>W</sub></button>
+            <button type="button" id="btnSfLockLfo" class="mag-chip" title="Run Lock-V LFO Breather to watch R³−r³ = R₀³ live">Lock-V LFO</button>
+            <button type="button" id="btnSfSendBw" class="mag-chip" title="Broadcast active seed register over BroadcastChannel('bitwave-feed')">Send &rarr; BitWave</button>
+          </div>
+        </div>
+
+        <!-- Constant-Density Ramanujan-Style Gestalt Monad Ribbon (one motionless serif formula + glowing converging stream) -->
+        <div id="seedRibbon" class="seed-ribbon" role="button" tabindex="0" title="Click to unfold Gestalt Monad Keys &amp; 5-Rung Dual Closure (E or × hides)">
+          <div class="gm-top-row">
+            <span id="gmClef" class="gm-clef mono" title="Active Musical Key Signature (Auto-arranged for fewest accidentals)">&#119070; V&#8323;</span>
+            <span id="gmEquation" class="gm-equation gm-serif"><i>V</i> = <span class="gm-frac"><span>4</span><span>3</span></span>&pi;&thinsp;(<b class="gm-tick">1.00</b><sup>3</sup> &minus; <b class="gm-tick">0.45</b><sup>3</sup>)</span>
+            <span class="gm-controls">
+              <span id="sfExpandIco" class="sf-expand-ico" aria-hidden="true">&#9652;</span>
+              <button type="button" id="btnSfHide" class="sf-hide-btn" title="Hide Seed Formula (E key)" aria-label="Hide Seed Formula">&times;</button>
+            </span>
+          </div>
+          <div class="gm-stream-row mono">
+            <span id="gmStreamSym" class="gm-stream-sym gm-serif"><i>R</i><sub>64</sub></span>
+            <span class="gm-stream-eq">=</span>
+            <span id="gmStreamDigits" class="gm-stream-digits"><i class="gm-lit">8</i><i class="gm-dim">ADEFEDA85210125</i></span>
+            <span class="gm-dot">&middot;</span>
+            <span id="gmStreamScalar" class="gm-stream-scalar">V = 3.807</span>
           </div>
         </div>
       </div>
@@ -1305,6 +1408,7 @@
 <script src="js/mod-matrix.js"></script>
 <script src="js/chime-rack.js"></script>
 <script src="js/grover-lens.js"></script>
+<script src="js/seed-formula.js"></script>
 <script src="js/app.js"></script>
 <script src="js/param-hints.js"></script>
 <script src="js/agent-bridge.js"></script>

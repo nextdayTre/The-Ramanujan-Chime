@@ -47,6 +47,10 @@
   var lastSphereSig = '';
   var lastCollapseSig = '';
   var lastResSliceKey = '';
+  var lastFloorMetricSig = '';
+  var floorMajorLines = null, floorMinorLines = null, floorAxesLines = null, floorBorderLines = null;
+  var floorRadRing1 = null, floorRadRing2 = null, floorScaleSprite = null;
+  var floorScaleCanvas = null, floorScaleCtx = null, floorScaleTex = null;
   var cameraMoved = true;
 
   // 4-zone color relative to Hollow Sphere (Cavity rIn .. Shell .. Outer R)
@@ -172,8 +176,9 @@
     rim.position.set(-4, -2, -3);
     scene.add(rim);
 
-    // Floor grid + 3D axes
-    gridHelper = new THREE.GridHelper(6, 12, 0x22303d, 0x151e27);
+    // Floor grid (Stage 5H live RX-style Logarithmic / Exponential State-Space Floor Metric) + 3D axes
+    gridHelper = new THREE.Group();
+    initFloorMetric();
     axesHelper = new THREE.AxesHelper(2.2);
     scene.add(gridHelper);
     scene.add(axesHelper);
@@ -302,6 +307,182 @@
     window.addEventListener('resize', onResize);
 
     rebuildVesselAndSlice(state);
+  }
+
+  // ---- Stage 5H: Live Logarithmic / Exponential Floor Metric (Zero Cavity Drag) ----
+  // Renders the ambient XZ floor ruler around the untouched sphere:
+  // - At default (σ=0, T=2.00s): exact calm 12x12 grid matching baseline GridHelper(6, 12)
+  // - Sweeping Floor Time-Zoom T: smooth fractal major/minor ruler subdivision without dragging cavity
+  // - Stepping Sentinel σ: subtle concentric radiance rings around R & quiet corner scale readout
+  function initFloorMetric() {
+    if (!gridHelper) return;
+    var y0 = -0.002;
+    var ext = 3.0;
+
+    // 1. Crisp outer floor frame (±3)
+    var borderGeo = new THREE.BufferGeometry();
+    borderGeo.setAttribute('position', new THREE.Float32BufferAttribute([
+      -ext, y0, -ext,  ext, y0, -ext,
+       ext, y0, -ext,  ext, y0,  ext,
+       ext, y0,  ext, -ext, y0,  ext,
+      -ext, y0,  ext, -ext, y0, -ext
+    ], 3));
+    floorBorderLines = new THREE.LineSegments(borderGeo, new THREE.LineBasicMaterial({
+      color: 0x1b2733, transparent: true, opacity: 0.9
+    }));
+    gridHelper.add(floorBorderLines);
+
+    // 2. Principal Floor X & Floor Z centerlines
+    var axGeo = new THREE.BufferGeometry();
+    axGeo.setAttribute('position', new THREE.Float32BufferAttribute([
+      -ext, y0, 0, ext, y0, 0,
+      0, y0, -ext, 0, y0, ext
+    ], 3));
+    floorAxesLines = new THREE.LineSegments(axGeo, new THREE.LineBasicMaterial({
+      color: 0x22303d, transparent: true, opacity: 0.95
+    }));
+    gridHelper.add(floorAxesLines);
+
+    // 3. Dynamic logarithmic major & minor subdivision lines (updated only when T/σ changes)
+    floorMajorLines = new THREE.LineSegments(
+      new THREE.BufferGeometry(),
+      new THREE.LineBasicMaterial({ color: 0x151e27, transparent: true, opacity: 0.92 })
+    );
+    floorMinorLines = new THREE.LineSegments(
+      new THREE.BufferGeometry(),
+      new THREE.LineBasicMaterial({ color: 0x244658, transparent: true, opacity: 0.0 })
+    );
+    gridHelper.add(floorMinorLines);
+    gridHelper.add(floorMajorLines);
+
+    // 4. Outer Sentinel Radiance / Propagation Potential rings (hidden when σ === 0)
+    floorRadRing1 = makeCircleLoop(1.0, 96, 0x36d6c8, 0.22, 'xz');
+    floorRadRing2 = makeCircleLoop(1.0, 96, 0x6ee7a0, 0.14, 'xz');
+    floorRadRing1.position.y = y0 + 0.001;
+    floorRadRing2.position.y = y0 + 0.001;
+    floorRadRing1.visible = false;
+    floorRadRing2.visible = false;
+    gridHelper.add(floorRadRing1, floorRadRing2);
+
+    // 5. Quiet corner state-space readout sprite (hidden when idle; visible in Top XZ / 3D when active)
+    floorScaleCanvas = document.createElement('canvas');
+    floorScaleCanvas.width = 512;
+    floorScaleCanvas.height = 64;
+    floorScaleCtx = floorScaleCanvas.getContext('2d');
+    floorScaleTex = new THREE.CanvasTexture(floorScaleCanvas);
+    floorScaleSprite = new THREE.Sprite(new THREE.SpriteMaterial({
+      map: floorScaleTex, transparent: true, depthTest: false, opacity: 0.88
+    }));
+    floorScaleSprite.scale.set(2.35, 0.30, 1);
+    floorScaleSprite.position.set(1.75, 0.02, 2.76);
+    floorScaleSprite.visible = false;
+    floorScaleSprite.renderOrder = 10;
+    gridHelper.add(floorScaleSprite);
+  }
+
+  function updateFloorMetric(state, playT) {
+    if (!gridHelper || !gridHelper.visible || !floorMajorLines) return;
+    var ss = (Harmony.engine && Harmony.engine.stateSpaceScale)
+      ? Harmony.engine.stateSpaceScale(state)
+      : null;
+    if (!ss) return;
+
+    var R = Math.max(0.1, state.r || 1);
+    var harmor = !!(state.toggles && state.toggles.harmorVoid);
+    var sig = [
+      ss.sigma,
+      ss.log2T.toFixed(3),
+      ss.regime,
+      R.toFixed(2),
+      harmor ? 1 : 0
+    ].join('|');
+
+    if (sig !== lastFloorMetricSig) {
+      lastFloorMetricSig = sig;
+      var ext = 3.0;
+      var y0 = -0.002;
+      var stepMaj = Math.max(0.25, ss.gridMajorStep || 0.5);
+      var stepMin = stepMaj * 0.5;
+
+      var majPos = [];
+      for (var km = 1; km * stepMaj < ext - 1e-4; km++) {
+        var cm = km * stepMaj;
+        majPos.push(-ext, y0,  cm, ext, y0,  cm);
+        majPos.push(-ext, y0, -cm, ext, y0, -cm);
+        majPos.push( cm, y0, -ext,  cm, y0, ext);
+        majPos.push(-cm, y0, -ext, -cm, y0, ext);
+      }
+      floorMajorLines.geometry.setAttribute('position', new THREE.Float32BufferAttribute(majPos, 3));
+
+      var minPos = [];
+      if (!ss.isIdle) {
+        for (var kn = 0; (kn + 0.5) * stepMaj < ext - 1e-4; kn++) {
+          var cn = (kn + 0.5) * stepMaj;
+          minPos.push(-ext, y0,  cn, ext, y0,  cn);
+          minPos.push(-ext, y0, -cn, ext, y0, -cn);
+          minPos.push( cn, y0, -ext,  cn, y0, ext);
+          minPos.push(-cn, y0, -ext, -cn, y0, ext);
+        }
+      }
+      floorMinorLines.geometry.setAttribute('position', new THREE.Float32BufferAttribute(minPos, 3));
+
+      // Subtle chromatic shift only when actively scaled; calm original palette when idle
+      if (ss.isIdle) {
+        floorAxesLines.material.color.setHex(0x22303d);
+        floorMajorLines.material.color.setHex(0x151e27);
+        floorMinorLines.material.opacity = 0;
+        floorBorderLines.material.color.setHex(0x1b2733);
+      } else {
+        var accentAx = harmor ? 0x26b868 : (ss.isObserverLocked ? 0x3ad6a0 : (ss.beyondHorizon ? 0xd99b44 : 0x2a6a82));
+        floorAxesLines.material.color.setHex(accentAx);
+        floorMajorLines.material.color.setHex(harmor ? 0x133824 : 0x1b3040);
+        floorMinorLines.material.color.setHex(harmor ? 0x1a5e36 : 0x264d63);
+        floorMinorLines.material.opacity = ss.gridMinorAlpha;
+        floorBorderLines.material.color.setHex(harmor ? 0x194d2f : 0x223c4e);
+      }
+
+      // Corner state-space readout sprite (hidden when idle)
+      if (floorScaleSprite && floorScaleCtx) {
+        if (ss.isIdle) {
+          floorScaleSprite.visible = false;
+        } else {
+          floorScaleSprite.visible = true;
+          var g = floorScaleCtx;
+          g.clearRect(0, 0, 512, 64);
+          var sigPart = ss.sigma !== 0 ? ('8^' + (ss.sigma > 0 ? '+' : '−') + Math.abs(ss.sigma) + ' · ') : '';
+          var txt = sigPart + 'T=' + ss.timeLabel + ' · Ξ=' + ss.xiLabel;
+          g.font = '600 22px "Cascadia Code", Consolas, monospace';
+          g.textAlign = 'right';
+          g.textBaseline = 'middle';
+          g.fillStyle = ss.isObserverLocked
+            ? '#6ee7a0'
+            : (ss.beyondHorizon ? '#ffd166' : (harmor ? '#4af28a' : '#7dd3fc'));
+          g.fillText(txt, 502, 32);
+          floorScaleTex.needsUpdate = true;
+        }
+      }
+    }
+
+    // Concentric Sentinel radiance rings around outer radius R (subtle breathing pulse when σ !== 0)
+    if (floorRadRing1 && floorRadRing2) {
+      var showRad = ss.sigma !== 0;
+      floorRadRing1.visible = showRad;
+      floorRadRing2.visible = showRad;
+      if (showRad) {
+        var radNorm = Math.max(0, Math.min(1, (ss.radiancePotential - 1.0) / 1.35));
+        var pulse = 1 + 0.018 * Math.sin(Math.PI * 2 * (playT || 0));
+        var r1 = Math.min(2.92, R * 1.32 * pulse);
+        var r2 = Math.min(2.96, R * 1.72 * (2 - pulse));
+        floorRadRing1.scale.set(r1, 1, r1);
+        floorRadRing2.scale.set(r2, 1, r2);
+        var radCol1 = harmor ? 0x39ff14 : (ss.sigma > 0 ? 0x4df3dd : 0x5aa9ff);
+        var radCol2 = harmor ? 0x00ff66 : (ss.isObserverLocked ? 0x6ee7a0 : (ss.beyondHorizon ? 0xffd166 : 0x36d6c8));
+        floorRadRing1.material.color.setHex(radCol1);
+        floorRadRing2.material.color.setHex(radCol2);
+        floorRadRing1.material.opacity = 0.16 + 0.24 * radNorm;
+        floorRadRing2.material.opacity = 0.09 + 0.16 * radNorm;
+      }
+    }
   }
 
   function clearGroup(grp) {
@@ -973,13 +1154,15 @@
 
     conductiveStrutLines.visible = rIn > 0.04;
     if (conductiveStrutLines.visible) {
+      var radGain = (info && info.radiancePotential != null) ? info.radiancePotential : 1.0;
+      conductiveStrutLines.material.opacity = Math.max(0.18, Math.min(0.76, 0.36 * radGain));
       var sp = conductiveStrutPos.array;
       var sc = conductiveStrutCol.array;
       for (var i = 0; i < V; i++) {
         var px = pos[i * 3], py = pos[i * 3 + 1], pz = pos[i * 3 + 2] * zFlat;
         var r0 = rIn * (1 + 0.10 * uIn[i]);
         var r1 = outerR * (1 + 0.14 * u[i]);
-        var flux = Math.min(1, Math.abs(uIn[i] - u[i]) * 1.15);
+        var flux = Math.min(1, Math.abs(uIn[i] - u[i]) * 1.15 * Math.min(1.8, radGain));
         var o0 = i * 6;
         sp[o0] = px * r0; sp[o0 + 1] = py * r0; sp[o0 + 2] = pz * r0;
         sp[o0 + 3] = px * r1; sp[o0 + 4] = py * r1; sp[o0 + 5] = pz * r1;
@@ -987,8 +1170,8 @@
           sc[o0] = 0.04; sc[o0 + 1] = 0.26 + 0.74 * flux; sc[o0 + 2] = 0.06;
           sc[o0 + 3] = 0.02; sc[o0 + 4] = 0.20 + 0.62 * flux; sc[o0 + 5] = 0.04;
         } else {
-          sc[o0] = 0.94 * flux + 0.20; sc[o0 + 1] = 0.72 * flux + 0.15; sc[o0 + 2] = 0.34;
-          sc[o0 + 3] = 0.24 + 0.35 * flux; sc[o0 + 4] = 0.85; sc[o0 + 5] = 0.84;
+          sc[o0] = Math.min(1, 0.94 * flux + 0.20); sc[o0 + 1] = Math.min(1, 0.72 * flux + 0.15); sc[o0 + 2] = 0.34;
+          sc[o0 + 3] = Math.min(1, 0.24 + 0.35 * flux); sc[o0 + 4] = Math.min(1, 0.85 * Math.min(1.18, radGain)); sc[o0 + 5] = Math.min(1, 0.84 * Math.min(1.18, radGain));
         }
       }
       conductiveStrutPos.needsUpdate = true;
@@ -1634,6 +1817,7 @@
     updatePlayhead(points, playT, state);
     updateFourBit(playT, state);
     updateResonance(playT, state);
+    updateFloorMetric(state, playT);
     updateFloorWt(playT, state, floorFieldData);
     updateConductiveMesh(playT, state, dirty);
     controls.update();

@@ -707,3 +707,585 @@ test('Stage 5C: conductiveMeshFrame couples 25-band Y_l^m + eta^l transfer into 
   const fStatic = Engine.conductiveMeshFrame(graph, st, 0.25, { step: false, spectrum: f1.spectrum });
   assert.equal(fStatic.metrics.steps, 1);
 });
+
+test('Stage 5D (§5.8): throatCalculus verifies Napkin-Ring seed, Ellis Lock-V hyperbola, dV/V FD & -3 dB area peak', () => {
+  const R = 1.25, r0 = 0.75; // H = sqrt(1.5625 - 0.5625) = 1.00 exact, eta = 0.6
+  const tc = Engine.throatCalculus({ r: R, rIn: r0 }, { dR: 0.14, dr0: -0.09, dTheta: Math.PI });
+
+  // 0th & 1st derivatives: exact Napkin-Ring volume & zone/pipe areas
+  close(tc.H, 1.0, 1e-12, 'H = sqrt(R^2 - r0^2) = 1.0');
+  close(tc.V, (4 / 3) * Math.PI, 1e-12, 'V_throat = (4/3)*pi*H^3');
+  close(tc.d1.dR, 4 * Math.PI * R * 1.0, 1e-12, 'dV/dR = +A_zone = 4*pi*R*H');
+  close(tc.d1.dr0, -4 * Math.PI * r0 * 1.0, 1e-12, 'dV/dr0 = -A_pipe = -4*pi*r0*H');
+  close(tc.d1.jacobian, r0 / R, 1e-12, 'Lock-V Jacobian = eta (dipole l=1)');
+
+  // Analytic dV/V = 3(dR/R) - (3*eta/(1-eta^2))*dEta matches central finite difference
+  const h = 1e-6;
+  const vP = Math.log(Engine.throatCalculus({ r: R + 0.14 * h, rIn: r0 - 0.09 * h }).V);
+  const vM = Math.log(Engine.throatCalculus({ r: R - 0.14 * h, rIn: r0 + 0.09 * h }).V);
+  close(tc.dynamics.dVOverV, (vP - vM) / (2 * h), 1e-7, 'analytic throat dV/V matches central FD');
+
+  // Lock-V Ellis hyperbola R(r0) = sqrt(H^2 + r0^2) keeps V constant and dV === 0
+  const rHyp = Engine.solveThroatLockVR(0.95, 1.0);
+  close(Engine.throatCalculus({ r: rHyp, rIn: 0.95 }).V, tc.V, 1e-12, 'Ellis hyperbola preserves exact Napkin-Ring V');
+  const lockStep = Engine.throatCalculus({ r: R, rIn: r0 }, { dR: (r0 / R) * 0.2, dr0: 0.2 });
+  assert.equal(lockStep.dynamics.isLockedV, true, 'dR = eta * dr0 satisfies exact Lock V');
+
+  // Hypergeometric Lock-V series 1F0(1/2; ; eta^2) converges cleanly
+  assert.ok(tc.hypergeometric[6].relError < 1e-3, 'hypergeometric Lock-V converges');
+
+  // Exact -3 dB Violin Bow critical peak at eta = 1/sqrt(2): d2V/dr0^2 === 0, A_pipe = 2*pi*R^2 (50%), aspect 1:1
+  const peak = Engine.throatCalculus({ r: 1.0, rIn: Math.SQRT1_2 });
+  assert.equal(peak.isHalfPowerPeak, true);
+  assert.equal(peak.boundaryState, 'half_power_peak');
+  close(peak.d2.dr02, 0, 1e-12, 'd2V/dr0^2 vanishes identically at eta = 1/sqrt(2)');
+  close(peak.areaParityRatio, 0.5, 1e-12, 'A_pipe reaches exact 50% (-3.01 dB) of full sphere area');
+  close(peak.areaParityDb, -3.0103, 1e-3, '-3.01 dB area parity');
+  close(peak.pipeAspect, 1.0, 1e-12, '1:1 square pipe cylinder (H === r0) at -3 dB peak');
+  assert.ok(peak.d2.dRdr0 < -10, 'nonzero mixed partial couples throat bore directly to outer rim');
+});
+
+test('Stage 5D (§5.8): bitwaveCompactSaw derives exact W(32)->W(16) hex 89ACDEEF00112356 & F->0 sawtooth cliff', () => {
+  const bw = Engine.bitwaveCompactSaw({ fullNibbles: 32, bins: 128 });
+  assert.equal(bw.fullBits, 128);
+  assert.equal(bw.compactBits, 64);
+  assert.equal(bw.compactHex, '89ACDEEF00112356', '128b->64b front-hemisphere Sine compaction matches BitWave screenshot bit-exact');
+  assert.equal(bw.cliffLeftNibble, 0xF, 'peaks at 0xF (1111) just before midpoint');
+  assert.equal(bw.cliffRightNibble, 0x0, 'drops to 0x0 (0000) just after midpoint');
+  assert.equal(bw.cliffDrop, 15, 'full 4-bit nibble vertical cliff');
+  close(bw.cliffU, 7.5 / 16, 1e-6, 'discrete F->0 cliff sits exactly halfway between nibble 7 and nibble 8');
+  assert.ok(bw.sawCorrelation > 0.94, `high correlation with ideal bipolar sawtooth (r=${bw.sawCorrelation})`);
+  assert.ok(bw.povCorrelation > 0.96, `near-exact match with +X (0001) front-hemisphere PoV curve (r=${bw.povCorrelation})`);
+});
+
+test('Stage 5D (§5.8): createWormholeWindchimeGraph enforces genus, L*1=0, Gauss flux balance & CFL-stable BitWave pump', () => {
+  // 1. Topology checks: 6 Hex -> g=5, chi=-8; 4 Quadray -> g=3, chi=-4; 2 Antipodal -> g=1, chi=0; 1 Bore -> g=0, chi=2
+  const g6 = Engine.createWormholeWindchimeGraph({ throats: 6, pipeSegs: 6 });
+  assert.equal(g6.genus, 5);
+  assert.equal(g6.eulerChar, -8);
+  assert.equal(Engine.createWormholeWindchimeGraph({ throats: 4 }).eulerChar, -4);
+  assert.equal(Engine.createWormholeWindchimeGraph({ throats: 2 }).eulerChar, 0);
+  assert.equal(Engine.createWormholeWindchimeGraph({ throats: 1 }).eulerChar, 2);
+
+  // 2. Constant-mode nullspace L*1 = 0: uniform field has exact 0 Dirichlet energy & 0 throat flux
+  for (let i = 0; i < g6.vertexCount; i++) g6.injectNode(i, 0.7);
+  assert.equal(g6.laplacianEnergy().dirichletEnergy, 0, 'constant mode lies in ker(L)');
+  assert.equal(g6.throatFluxes().totalAbsFlux, 0, 'uniform potential produces zero Gauss flux');
+  for (let s = 0; s < 20; s++) g6.step({ mode: 'diffusion', viscosity: 0, boundary: 'wavefold' });
+  close(g6.laplacianEnergy().meanVal, 0.7, 1e-5, 'pure diffusion conserves total charge on multi-throat graph');
+
+  // 3. Balanced dipole strike on paired +/- throats keeps mean charge near zero & stays CFL-stable under wavefold
+  g6.reset();
+  g6.pingThroat(0, 1.3); // + polarity
+  g6.pingThroat(1, 1.3); // - polarity
+  const eStart = g6.laplacianEnergy().totalEnergy;
+  assert.ok(eStart > 0.5);
+  for (let s = 0; s < 120; s++) {
+    g6.step({ mode: 'wave', boundary: 'wavefold', viscosity: 0.03, pipeConductance: 1.0 });
+  }
+  const eEnd = g6.laplacianEnergy();
+  assert.ok(Number.isFinite(eEnd.totalEnergy) && Number.isFinite(eEnd.dirichletEnergy), 'CFL-stable across 120 wavefold steps');
+  assert.ok(eEnd.totalEnergy < eStart, 'damped multi-throat wave strictly dissipates free-decay energy');
+  assert.ok(Math.abs(eEnd.meanVal) < 1e-4, 'balanced +/- dipole strike preserves zero net charge');
+
+  // 4. BitWave W(N/2) alternating flux pump drives non-zero signed throat fluxes with zero DC drift
+  g6.reset();
+  const bw = Engine.bitwaveCompactSaw({ fullNibbles: 32, bins: 128 });
+  for (let s = 0; s < 40; s++) {
+    g6.step({
+      mode: 'wave',
+      boundary: 'osmosis',
+      viscosity: 0.025,
+      pipeConductance: 1.0,
+      pumpProfile: bw.compactWave,
+      pumpAmp: 0.16,
+      playT: s / 40,
+      phaseSpread: 1.0
+    });
+  }
+  const fl = g6.throatFluxes(1.0);
+  assert.ok(fl.totalAbsFlux > 0.05, 'BitWave pump excites active Gauss flux through throats');
+  assert.ok(Math.abs(g6.laplacianEnergy().meanVal) < 1e-3, 'zero-DC dipole pump preserves net charge neutrality');
+});
+
+test('Stage 5D (§5.8b): Analytic Staff F_n(w) satisfies antipodal null, radial inversion a^2/w, Ramanujan series & V-NOT(Voice)', () => {
+  const n = 3, a = 0.62;
+  const x = 0.88, z = 0.27;
+  const full = Engine.windchimeStaffPotential(x, z, { n, ringRadius: a, rotation: 0, voice: 'all', soloMix: 0 });
+
+  // 1. Exact closed-form identity F_n(w) === ln((w^n - a^n)/(w^n + a^n))
+  const r = Math.hypot(x, z), th = Math.atan2(z, x);
+  const wnr = (r ** n) * Math.cos(n * th), wni = (r ** n) * Math.sin(n * th);
+  const an = a ** n;
+  const exactPhi = Math.log(Math.hypot(wnr - an, wni) / Math.hypot(wnr + an, wni));
+  close(full.phi, exactPhi, 1e-6, 'pole sum equals closed-form ln|(w^n - a^n)/(w^n + a^n)|');
+
+  // 2. Free Antipodal Null: rotating w by pi/n negates F_n identically => F(w) + F(w*e^{i*pi/n}) === 0
+  const rot = Math.PI / n;
+  const anti = Engine.windchimeStaffPotential(
+    x * Math.cos(rot) - z * Math.sin(rot),
+    x * Math.sin(rot) + z * Math.cos(rot),
+    { n, ringRadius: a, rotation: 0 }
+  );
+  close(full.phi + anti.phi, 0, 1e-6, 'F_n(w) + F_n(w*e^{i*pi/n}) === 0 exact antipodal null');
+
+  // 3. Free Radial Cavity<->Carrier Inversion: F_n(a^2/w) = F_n(w) + i*pi => Phi(a^2/w) === Phi(w)
+  const invScale = (a * a) / (x * x + z * z);
+  const inv = Engine.windchimeStaffPotential(x * invScale, -z * invScale, { n, ringRadius: a, rotation: 0 });
+  close(inv.phi, full.phi, 1e-6, 'exact cavity<->carrier conformal mirror Phi(a^2/w) === Phi(w)');
+
+  // 4. Exact Subtractive Voice Closure: VOICE + NOT(Voice) === V & F_mu = V - mu * NOT(Voice)
+  for (const voice of ['solo0', 'pair0', 'posChoir', 'harmonic']) {
+    const mid = Engine.windchimeStaffPotential(x, z, { n, ringRadius: a, voice, harmonicM: 1, soloMix: 0.65 });
+    const pure = Engine.windchimeStaffPotential(x, z, { n, ringRadius: a, voice, harmonicM: 1, soloMix: 1.0 });
+    close(mid.voice.phi + mid.complement.phi, mid.all.phi, 1e-12, `${voice}: Voice + NOT(Voice) === V`);
+    close(mid.phi, mid.all.phi - 0.65 * mid.complement.phi, 1e-12, `${voice}: linear subtractive fader V - mu*NOT(Voice)`);
+    close(pure.phi, pure.voice.phi, 1e-12, `${voice}: mu=1 isolates exact SOLO = V - NOT(Voice)`);
+  }
+
+  // 5. Ramanujan / Fourier Odd-Harmonic Series -2 * sum (a/w)^(n*(2m+1))/(2m+1) converges rapidly to exact F_n(w)
+  const ser = Engine.windchimeHarmonicSeries({ n: 3, eta: 0.55, angle: 0.4, maxM: 6 });
+  assert.equal(ser.terms[0].degreeL, 3);
+  assert.equal(ser.terms[1].degreeL, 9);
+  assert.equal(ser.terms[2].degreeL, 15);
+  assert.ok(ser.absError < 1e-6, `odd-harmonic series converges tightly to closed-form F_3 (err=${ser.absError})`);
+
+  // 6. Analytic RK2 streamline launched from + mouth #0 lands cleanly inside an opposite-polarity - mouth!
+  const tr = Engine.windchimeStaffStreamline(0, 0.45, { n: 3, ringRadius: a, mouthRadius: 0.095 });
+  assert.equal(tr.sourceIdx, 0);
+  assert.ok(tr.sinkIdx >= 0 && tr.sinkIdx % 2 === 1, `streamline from + mouth 0 connects to odd (-) mouth (got ${tr.sinkIdx})`);
+  assert.ok(tr.points.length >= 10, 'smooth multi-step RK2 curve traced across conformal sheet');
+});
+
+test('Stage 5E (§5.9): bitwaveSineHex, bitwaveNaturalFoldHex & bitwaveSeedLadder match every BITWAVE-SEED-CALCULUS.md vector bit-for-bit', () => {
+  // 1. Canonical Sine & Natural Fold generators (64b & 128b)
+  assert.equal(Engine.bitwaveSineHex(64), '8ADEFEDA85210125');
+  assert.equal(Engine.bitwaveNaturalFoldHex(64), '89ACDEEF00112356');
+  assert.equal(Engine.bitwaveNaturalFoldHex(128), '889AABCCDDEEEFFF0000111223345567');
+
+  // 2. Full 5-rung Cyclic Z_4 Phase Ladder on 64-bit Sine
+  const lad = Engine.bitwaveSeedLadder('8ADEFEDA85210125');
+  assert.equal(lad.widthBits, 64);
+  assert.equal(lad.nibbles, 16);
+  assert.equal(lad.nyquistCycles, 8);
+  assert.equal(lad.closesCyclically, true, 'rol(R_W, W) === R_W exact Z_4 closure');
+  assert.equal(lad.rungs.length, 5);
+  assert.equal(lad.rungs[0].hex, '8ADEFEDA85210125', '0th rung (+sin)');
+  assert.equal(lad.rungs[1].hex, 'FEDA852101258ADE', '1st rung (+cos = rol(16))');
+  assert.equal(lad.rungs[2].hex, '852101258ADEFEDA', '2nd rung (-sin = rol(32))');
+  assert.equal(lad.rungs[3].hex, '01258ADEFEDA8521', '3rd rung (-cos = ror(16))');
+  assert.equal(lad.rungs[4].hex, '8ADEFEDA85210125', '4th rung (+sin Z_4 closure)');
+
+  // 3. Nodal Masks & Klein Four-Group V_4 + Exact +1 Null Bridge
+  assert.equal(lad.nodal02Hex, '0FFFFFFF0FFFFFFF', '0th XOR 2nd isolates zero-crossings');
+  assert.equal(lad.nodal13Hex, 'FFFF0FFFFFFF0FFF', '1st XOR 3rd quarter-shifted nodal mask');
+  assert.equal(lad.twins.compSumHex, 'FFFFFFFFFFFFFFFF', 'P + (~P) = full-scale F...F');
+  assert.equal(lad.twins.nullSumHex, '0000000000000000', 'P + (~P + 1) = exact two-complement null');
+  assert.equal(lad.twins.swarNullHex, '1111111111101110', 'SWAR P + anti(P) exact bit vector');
+  assert.equal(lad.twins.conjP, '52101258ADEFEDA8', 'palindrome nibble reversal P_bar');
+
+  // 4. Spatial Gray Edge Derivative Delta_x & Width Natural Fold Delta_W
+  assert.equal(lad.grayDxHex, '27311372D731137D', 'Gray spatial derivative Delta_x(Sine64)');
+  assert.equal(lad.naturalFold.hex, '89ACDEEF00112356');
+  assert.equal(lad.naturalFold.deltaWXorHex, '0372203585302273', 'Fold64 XOR Sine64');
+  assert.equal(lad.naturalFold.deltaWSubHex, 'FECDE0147AF02231', 'Fold64 - Sine64 (mod 2^64)');
+  assert.equal(lad.naturalFold.grayDxHex, '1361301F0103163E', 'Delta_x(Fold64) flags F->0 cliff');
+
+  // 5. Inspecting the Fold64 register directly detects peak 0xF exactly at the infinity seam (index 7)
+  const foldLad = Engine.bitwaveSeedLadder('89ACDEEF00112356');
+  assert.equal(foldLad.grayDxHex, '1361301F0103163E');
+  assert.equal(foldLad.grayPeakVal, 0xF);
+  assert.equal(foldLad.grayPeakIdx, 7);
+});
+
+test('Stage 5E (§5.9): bijectiveSeedState compacts quietly when idle and kinetically unfolds Lock-V, LFO, Collapse, Mesh & Scale clauses', () => {
+  // 1. Default idle state -> compact (0 unfolded kinetic clauses), 5 paired Chime <-> BitWave rungs
+  const idleSt = { r: 1.0, rIn: 0.45, f: 1, orderN: 19, twinMode: 'both', toggles: {} };
+  const idle = Engine.bijectiveSeedState(idleSt, { playT: 0 });
+  assert.equal(idle.isCompact, true);
+  assert.equal(idle.clauses.length, 0, 'quiet idle state emits zero extra kinetic clauses');
+  assert.equal(idle.chimeRungs.length, 5);
+  assert.equal(idle.bitwave.rungs.length, 5);
+  assert.equal(idle.dEff, 3);
+  assert.equal(idle.radixLabel, 'Base-8 (2³)');
+  assert.equal(idle.activeNibble.idx, 0);
+  assert.equal(idle.activeNibble.hex, '8');
+  assert.equal(idle.activeNibble.bin, '1000');
+
+  // 2. Live active state (Lock V + LFO routes + Collapse lambda=0.9 + Attract kappa=1 + Conductive Mesh + Sentinel sigma=2)
+  const activeSt = {
+    r: 1.0, rIn: 0.5, f: 1, orderN: 19, n: 3, twinMode: 'conjugate',
+    lockVolume: true, collapseLambda: 0.9, attractKappa: 1.0, sentinelOctave: 2,
+    toggles: { conductiveMesh: true, strobeN: true }
+  };
+  const active = Engine.bijectiveSeedState(activeSt, {
+    playT: 0.25,
+    liveRates: { dR: 0.05, dr: 0.2 },
+    routes: [
+      { enabled: true, src: 'lfo1', srcShort: 'L1', dst: 'rIn' },
+      { enabled: true, src: 'lfo2', srcShort: 'L2', dst: 'collapseLambda' }
+    ],
+    conductiveInfo: { metrics: { dirichletEnergy: 1.42 }, dominantBand: { label: 'Y3,-2' } }
+  });
+  assert.equal(active.isCompact, false);
+  const ids = active.clauses.map(c => c.id);
+  assert.deepEqual(ids, ['dynamics', 'collapse', 'tension', 'scale'], 'all 4 kinetic clauses unfold cleanly in order');
+  assert.ok(active.clauses[0].text.includes('V̇/V = 0') && active.clauses[0].text.includes('η² = 0.250'));
+  assert.ok(active.clauses[1].text.includes('−∞ dB ★'), 'kappa=1 surfaces exact null lock inside collapse clause');
+  assert.ok(active.clauses[2].text.includes('1.42') && active.clauses[2].text.includes('Y3,-2'));
+  assert.ok(active.clauses[3].text.includes('Sentinel') || active.clauses[3].label.includes('Sentinel σ=2'));
+  assert.ok(active.clauses[3].text.includes('Cuban ★'), 'orderN=19 surfaces Cuban prime inside scale clause');
+  assert.equal(active.radixLabel, 'Base-16 × 4b');
+  close(active.dEff, 1.2, 1e-5);
+  assert.equal(active.activeNibble.idx, 4);
+  assert.equal(active.activeNibble.hex, 'F');
+  assert.ok(active.twinAlgebra.chime.includes('P̄ Conj'));
+
+  // 3. Natural Fold preview mode switches Side B to 89ACDEEF00112356 and unfolds Fold Delta_W clause
+  const fold = Engine.bijectiveSeedState(idleSt, { playT: 0.5, foldPreview: true });
+  assert.equal(fold.bitwave.hex, '89ACDEEF00112356');
+  assert.equal(fold.isCompact, false);
+  assert.equal(fold.clauses[0].label, 'Fold Δ_W');
+  assert.equal(fold.activeNibble.idx, 8);
+  assert.equal(fold.activeNibble.hex, '0', 'index 8 right after infinity cliff is 0x0');
+});
+
+test('Stage 5F (§5.10): selfSimilarDimensionState unifies Supergolden ψ (d=3), Golden φ (d=2) & Octave 2 (d=1) under 1 - η^d = η', () => {
+  const PHI = (1 + Math.sqrt(5)) / 2;
+  const PSI = (1 / 3) + Math.cbrt((29 + 3 * Math.sqrt(93)) / 54) + Math.cbrt((29 - 3 * Math.sqrt(93)) / 54);
+
+  // d = 3 (lambda = 0) -> Supergolden psi: psi^3 = psi^2 + 1, 1 - eta^3 = eta, cavity/shell === eta^2 (Lock-V Jacobian!)
+  const s3 = Engine.selfSimilarDimensionState(1.0, 1 / PSI, 0);
+  close(s3.dEff, 3, 1e-12);
+  close(s3.alphaStar, PSI, 1e-12, 'd=3 root is exact Supergolden psi');
+  close(s3.shellFractionStar, s3.etaStar, 1e-12, '1 - eta^3 === eta at Supergolden vessel');
+  close(s3.cavityToShellStar, s3.jacobianStar, 1e-12, 'V_cavity / V_shell === eta^2 Lock-V Jacobian');
+  assert.equal(s3.isLocked, true);
+  assert.equal(s3.nearestAnchor.id, 'd3');
+  assert.equal(s3.nearestAnchor.locked, true);
+
+  // d = 2 (lambda = 0.5) -> Golden phi: phi^2 = phi + 1, 1 - eta^2 = eta, cavity/shell === eta
+  const s2 = Engine.selfSimilarDimensionState(1.0, 1 / PHI, 0.5);
+  close(s2.dEff, 2, 1e-12);
+  close(s2.alphaStar, PHI, 1e-12, 'd=2 root is exact Golden phi');
+  close(s2.shellFractionStar, s2.etaStar, 1e-12, '1 - eta^2 === eta at Golden ring');
+  close(s2.cavityToShellStar, s2.jacobianStar, 1e-12, 'A_cavity / A_ring === eta Jacobian');
+  assert.equal(s2.isLocked, true);
+  assert.equal(s2.nearestAnchor.id, 'd2');
+
+  // d = 1 (lambda = 1.0) -> Octave 2:1: 1 - eta = eta => eta = 0.5
+  const s1 = Engine.selfSimilarDimensionState(1.0, 0.5, 1.0);
+  close(s1.dEff, 1, 1e-12);
+  close(s1.alphaStar, 2.0, 1e-12, 'd=1 root is exact Octave 2:1');
+  close(s1.shellFractionStar, 0.5, 1e-12);
+  close(s1.cavityToShellStar, 1.0, 1e-12);
+  assert.equal(s1.isLocked, true);
+  assert.equal(s1.nearestAnchor.id, 'd1');
+
+  // Intermediate continuous dimension d = 2.5 (lambda = 0.25) satisfies a^d - a^(d-1) - 1 === 0 to machine precision
+  const sMid = Engine.selfSimilarDimensionState(1.0, 0.65, 0.25);
+  close(sMid.dEff, 2.5, 1e-12);
+  close(Math.pow(sMid.alphaStar, 2.5) - Math.pow(sMid.alphaStar, 1.5), 1.0, 1e-12, 'continuous Newton root exact at d=2.5');
+  close(sMid.cavityToShellStar, sMid.jacobianStar, 1e-12, 'exact Jacobian conservation holds for all continuous d');
+});
+
+test('Stage 5F (§5.10): gestaltMonadScore auto-arranges fewest-accidentals musical keys and honors manual key pins', () => {
+  const base = { r: 1.0, rIn: 0.45, f: 1, orderN: 19, twinMode: 'both', toggles: {} };
+
+  // 1. Resting default -> Key V3
+  const mV3 = Engine.gestaltMonadScore(base, { playT: 0.25 });
+  assert.equal(mV3.isAuto, true);
+  assert.equal(mV3.autoKeyId, 'V3');
+  assert.equal(mV3.activeKeyId, 'V3');
+  assert.equal(mV3.keys.length, 8);
+  assert.equal(mV3.activeKey.stream.digits, '8ADEFEDA85210125');
+  assert.equal(mV3.activeKey.stream.lockedCount, 5);
+
+  // 2. Lock V active -> Auto Key shifts to lockV
+  const mLock = Engine.gestaltMonadScore(Object.assign({}, base, { lockVolume: true }), { playT: 0 });
+  assert.equal(mLock.autoKeyId, 'lockV');
+
+  // 3. Conjugate Twin -> Auto Key shifts to conj (P_bar)
+  const mConj = Engine.gestaltMonadScore(Object.assign({}, base, { twinMode: 'conjugate' }), { playT: 0 });
+  assert.equal(mConj.autoKeyId, 'conj');
+  assert.equal(mConj.activeKey.stream.digits, '52101258ADEFEDA8');
+
+  // 4. Antipodal Twin -> Auto Key shifts to null (-P) with all 16 zeros locked
+  const mNull = Engine.gestaltMonadScore(Object.assign({}, base, { twinMode: 'antipodal' }), { playT: 0 });
+  assert.equal(mNull.autoKeyId, 'null');
+  assert.equal(mNull.activeKey.stream.digits, '0000000000000000');
+  assert.equal(mNull.activeKey.stream.lockedCount, 16);
+
+  // 5. Supergolden vessel (rIn = 1/psi) -> Auto Key shifts to selfSim (1 - eta^d = eta) with converged psi digits!
+  const PSI = (1 / 3) + Math.cbrt((29 + 3 * Math.sqrt(93)) / 54) + Math.cbrt((29 - 3 * Math.sqrt(93)) / 54);
+  const mPsi = Engine.gestaltMonadScore(Object.assign({}, base, { rIn: 1 / PSI }), { playT: 0 });
+  assert.equal(mPsi.autoKeyId, 'selfSim');
+  assert.equal(mPsi.activeKey.stream.symbol, 'ψ');
+  assert.equal(mPsi.activeKey.stream.digits, '1.465571231876768');
+  assert.equal(mPsi.activeKey.stream.lockedCount, mPsi.activeKey.stream.digits.length, 'exact psi lock illuminates all digits');
+
+  // 6. Collapse lambda = 0.5 -> Auto Key shifts to collapse (d = 2.00)
+  const mCol = Engine.gestaltMonadScore(Object.assign({}, base, { collapseLambda: 0.5 }), { playT: 0 });
+  assert.equal(mCol.autoKeyId, 'collapse');
+  assert.equal(mCol.activeKey.parts.d, '2.00');
+
+  // 7. Sentinel sigma = 2 -> Auto Key shifts to clef (8^+2)
+  const mClef = Engine.gestaltMonadScore(Object.assign({}, base, { sentinelOctave: 2 }), { playT: 0 });
+  assert.equal(mClef.autoKeyId, 'clef');
+  assert.equal(mClef.activeKey.stream.scalar, '0x40490FDB');
+
+  // 8. Conductive Mesh / Fold preview -> Auto Key shifts to delta (delta_0 <-> infinity)
+  const mDelta = Engine.gestaltMonadScore(base, { playT: 0, foldPreview: true });
+  assert.equal(mDelta.autoKeyId, 'delta');
+  assert.equal(mDelta.activeKey.stream.digits, '1361301F0103163E');
+  assert.equal(mDelta.activeKey.stream.activeIdx, 7);
+
+  // 9. Manual pinnedKey overrides activeKeyId while preserving autoKeyId detection
+  const mPin = Engine.gestaltMonadScore(Object.assign({}, base, { lockVolume: true }), { playT: 0, pinnedKey: 'conj' });
+  assert.equal(mPin.isAuto, false);
+  assert.equal(mPin.autoKeyId, 'lockV');
+  assert.equal(mPin.activeKeyId, 'conj');
+});
+
+test('Stage 5G (§5.10.4): mediumTimbreState unifies Oxygen, Eikonal Tank (s = -gamma + i*omega, Q, N_obs) & Conductive Mesh inside Gestalt Monad', () => {
+  const base = { r: 1.0, rIn: 0.5, f: 1.0, floorMode: 'tank', floorSmooth: 0.25, tankBoundary: 'wavefold', tankRefractive: true, toggles: {} };
+
+  // 1. Lossless Oxygen vessel (no tank/mesh active) -> gamma = 0, Q = Infinity, observableCycles = Infinity
+  const oxy = Engine.mediumTimbreState(base);
+  assert.equal(oxy.activeMedium, 'oxygen');
+  assert.equal(oxy.gamma, 0);
+  assert.equal(oxy.Q, Infinity);
+  assert.equal(oxy.overdamped, false);
+  assert.equal(oxy.observableCycles, Infinity);
+
+  // 2. Active Eikonal Tank -> finite gamma, exact refractive c_in/c_out = alpha = 2.0, Q > 0.5, wavefold & cycle observability
+  const tankSt = Object.assign({}, base, { toggles: { floorWt: true } });
+  const tankInfo = {
+    viscosity: 0.03,
+    refractive: true,
+    boundary: 'wavefold',
+    metrics: { energyTotal: 4.5, transmissionRatio: 0.64, peakAbs: 1.05 }
+  };
+  const mTank = Engine.mediumTimbreState(tankSt, { tankInfo });
+  assert.equal(mTank.activeMedium, 'tank');
+  close(mTank.refractiveIndex, 2.0, 1e-5, 'refractive c_in/c_out equals V^(2) pitch ratio alpha = R/r');
+  assert.ok(mTank.gamma > 0.03 && mTank.gamma < 0.05);
+  assert.equal(mTank.overdamped, false);
+  assert.equal(mTank.wavefolding, true, 'peakAbs > 0.85 triggers passive brass/reed wavefolding');
+  assert.ok(mTank.observableCycles > 1, `strong drive completes multiple observable cycles (N_obs=${mTank.observableCycles})`);
+  close(mTank.minAmpForOneCycle, 0.0625 * Math.exp(Math.PI / mTank.Q), 1e-4, 'A_min * exp(pi/Q) exact 1-cycle amplitude threshold');
+
+  // 3. Very high viscosity -> overdamped cutoff (Q <= 0.5 => 0 observable cycles & infinite 1-cycle threshold)
+  const thickTank = Engine.mediumTimbreState(tankSt, {
+    tankInfo: { viscosity: 0.42, refractive: true, boundary: 'osmosis', metrics: { energyTotal: 0.5, transmissionRatio: 0.2, peakAbs: 0.5 } }
+  });
+  assert.equal(thickTank.overdamped, true);
+  assert.equal(thickTank.observableCycles, 0);
+  assert.equal(thickTank.minAmpForOneCycle, Infinity);
+
+  // 4. gestaltMonadScore auto-shifts to s = -gamma + i*omega inside delta key when Eikonal Tank is live
+  const monadTank = Engine.gestaltMonadScore(
+    Object.assign({}, tankSt, { rIn: 0.45 }), // avoid selfSim 2:1 lock so tank key takes priority cleanly
+    { playT: 0, tankInfo }
+  );
+  assert.equal(monadTank.autoKeyId, 'delta');
+  assert.equal(monadTank.activeKey.clef, 's=−γ+iω');
+  assert.equal(monadTank.activeKey.stream.symbol, 'Q');
+  assert.ok(monadTank.activeKey.parts.tank === true && monadTank.activeKey.parts.wavefolding === true);
+
+  // 5. Tank + Conductive Mesh active simultaneously -> activeMedium === 'tank_mesh'
+  const both = Engine.gestaltMonadScore(
+    Object.assign({}, tankSt, { rIn: 0.45, toggles: { floorWt: true, conductiveMesh: true } }),
+    { playT: 0, tankInfo, conductiveInfo: { metrics: { dirichletEnergy: 2.8, peakAbs: 0.4 }, transmissionPct: 35, dominantBand: { label: 'Y3,-2' } } }
+  );
+  assert.equal(both.medium.activeMedium, 'tank_mesh');
+  assert.equal(both.activeKey.parts.tank, true);
+  assert.equal(both.activeKey.parts.mesh, true);
+  assert.equal(both.activeKey.parts.dirE, '2.80');
+});
+
+test('Stage 5H (§5.11): stateSpaceScale couples Ξ = 2^σ·T, Observer Lock (σ + log₂T = 0) across 64 octaves, Radiance Φ & CFL-safe PDEs', () => {
+  const base = {
+    r: 1.0, rIn: 0.45, amp: 1.0, f: 1.0, n: 3, m: 2, k: 1, K: 6, orderN: 19, a: 0.5, b: 3, phaseRad: 0,
+    formulas: { x: 'r*cos(TAU*f*t)', y: 'r*sin(TAU*f*t)', z: '0' },
+    floorZoomLog: 0.7295, floorTimeOct: 0, sentinelOctave: 0, toggles: {}
+  };
+
+  // 1. Default idle state -> exact 1.0x identity across clock, radiance & PDE step (zero regression)
+  const idle = Engine.stateSpaceScale(base);
+  assert.equal(idle.isIdle, true);
+  assert.equal(idle.floorZoomActive, false);
+  assert.equal(idle.xi, 1);
+  assert.equal(idle.clockRate, 1);
+  assert.equal(idle.radiancePotential, 1);
+  assert.equal(idle.pdeStepScale, 1);
+  close(idle.radianceFlux, 0.45 * 0.45, 1e-6, 'baseline radianceFlux equals exact eta^2');
+
+  // 2. Dyadic Sentinel octave doubling (σ = +3 -> Ξ = 8x, clockRate = 8x, elevated radiance Φ > 1)
+  const oct3 = Engine.stateSpaceScale(Object.assign({}, base, { sentinelOctave: 3 }));
+  assert.equal(oct3.xi, 8);
+  assert.equal(oct3.clockRate, 8);
+  assert.equal(oct3.regime, 'meso');
+  assert.ok(oct3.radiancePotential > 1.4, `positive Sentinel elevates radiance potential (got ${oct3.radiancePotential})`);
+  assert.ok(oct3.radianceFlux > idle.radianceFlux);
+
+  // 3. Extreme Sentinel (+32 & +64) hits Observer Horizon without blowing up, then exact Observer Lock (σ + log₂T = 0) restores Ξ = 1.00x!
+  const hor32 = Engine.stateSpaceScale(Object.assign({}, base, { sentinelOctave: 32 }));
+  assert.equal(hor32.regime, 'horizon');
+  assert.equal(hor32.beyondHorizon, true);
+  assert.ok(Number.isFinite(hor32.clockRate) && hor32.clockRate <= 19, 'horizon clock rate stays bounded against frame aliasing');
+
+  const lock64 = Engine.stateSpaceScale(Object.assign({}, base, { sentinelOctave: 64, floorTimeOct: -64, xiLock: true }));
+  assert.equal(lock64.log2Xi, 0);
+  assert.equal(lock64.xi, 1);
+  assert.equal(lock64.clockRate, 1);
+  assert.equal(lock64.isObserverLocked, true);
+  assert.equal(lock64.regime, 'locked');
+  assert.ok(lock64.radiancePotential > 2.2, 'Observer Lock preserves full 64-octave Sentinel radiance potential Φ');
+
+  // 4. Micro Floor Time-Zoom (T = 100ms, σ = 0) -> micro slow-motion clockRate & fractal grid subdivision without dragging cavity
+  const micro = Engine.stateSpaceScale(Object.assign({}, base, { floorZoomLog: Engine.floorZoomLogFromSec(0.1) }));
+  assert.equal(micro.regime, 'micro');
+  assert.equal(micro.floorZoomActive, true);
+  close(micro.xi, 0.05, 1e-3, '100ms / 2.00s reference gives 0.05x micro granularity');
+  assert.ok(micro.pdeStepScale < 0.5 && micro.pdeStepScale >= 0.16, 'micro-zoom slows PDE propagation smoothly');
+  assert.ok(micro.gridMajorStep >= 0.5 && micro.gridMajorStep <= 1.0);
+
+  // 5. Conductive Laplace Mesh & Eikonal Tank stay 100% CFL-stable under +64 Sentinel radiance & micro-zoom
+  const graph = Engine.createSphericalWireframeGraph({ subdivisions: 2 });
+  graph.injectDirection(1, 0, 0, 1.0, 0.35);
+  let meshInfo;
+  const hiSt = Object.assign({}, base, { sentinelOctave: 64, floorTimeOct: -64 });
+  for (let i = 0; i < 20; i++) {
+    meshInfo = Engine.conductiveMeshFrame(graph, hiSt, i / 20);
+  }
+  assert.ok(Number.isFinite(meshInfo.metrics.dirichletEnergy) && meshInfo.metrics.peakAbs < 5, 'Laplace mesh remains CFL-stable under +64 radiance');
+  assert.ok(meshInfo.radiancePotential > 2.2);
+
+  const tank = Engine.createViscoelasticTank({ size: 32 });
+  tank.injectPulse(0, 0, 0.9, 0.16);
+  let tankField;
+  for (let j = 0; j < 15; j++) {
+    tankField = Engine.projectTankToFloorField(tank, hiSt, j / 15, { slices: 12, bins: 24 });
+  }
+  assert.ok(Number.isFinite(tankField.tankMetrics.energyTotal) && tankField.tankMetrics.peakAbs < 5, 'Eikonal tank remains CFL-stable under +64 radiance');
+
+  // 6. gestaltMonadScore surfaces Ξ = 2^σ·T & LOCK ★ inside the 8^σ·T key while keeping 8 total keys
+  const mLock = Engine.gestaltMonadScore(Object.assign({}, base, { sentinelOctave: 32, floorTimeOct: -32, xiLock: true }), { playT: 0 });
+  assert.equal(mLock.keys.length, 8);
+  assert.equal(mLock.autoKeyId, 'clef');
+  assert.equal(mLock.activeKey.clef, '8^32·T');
+  assert.equal(mLock.activeKey.parts.hasT, true);
+  assert.equal(mLock.activeKey.parts.locked, true);
+  assert.equal(mLock.activeKey.stream.symbol, 'Ξ');
+  assert.ok(mLock.activeKey.stream.scalar.includes('LOCK ★'));
+});
+
+test('Stage 5I (§5.10.6): archimedesSliceState & live Cavalieri seed wiring in gestaltMonadScore', () => {
+  const hollow = {
+    r: 1.0,
+    rIn: 0.5,
+    f: 1.0,
+    orderN: 19,
+    twinMode: 'conjugate',
+    archimedesAuto: false,
+    archimedesZNorm: 0,
+    toggles: { resonanceMode: true, strobeN: true }
+  };
+
+  // 1. Exact Cavalieri endpoints & complement conservation (V_swept + V_rem === totalV)
+  const atSouth = Engine.archimedesSliceState(Object.assign({}, hollow, { archimedesZNorm: -1 }), 0);
+  const atEq = Engine.archimedesSliceState(Object.assign({}, hollow, { archimedesZNorm: 0 }), 0);
+  const atNorth = Engine.archimedesSliceState(Object.assign({}, hollow, { archimedesZNorm: 1 }), 0);
+  const exactV = (4 / 3) * Math.PI * (1 - 0.125);
+
+  close(atSouth.totalV, exactV, 1e-5);
+  close(atSouth.sweptV, 0, 1e-5, 'south pole z=-R has 0 swept volume');
+  close(atSouth.remV, exactV, 1e-5, 'south pole complement equals full V');
+  assert.equal(atSouth.regime, 'pole');
+
+  close(atEq.sweptV, exactV / 2, 1e-5, 'equator z=0 splits vessel volume exactly 50/50');
+  close(atEq.remV, exactV / 2, 1e-5);
+  close(atEq.sweptFrac, 0.5, 1e-5);
+  assert.equal(atEq.atEquator, true);
+  assert.equal(atEq.inCavitySpan, true);
+  assert.equal(atEq.regime, 'corridor');
+  assert.equal(atEq.regimeLabel, 'z=0');
+
+  close(atNorth.sweptV, exactV, 1e-5, 'north pole z=+R recovers exact 3D seed V');
+  close(atNorth.remV, 0, 1e-5);
+  close(atNorth.sweptFrac, 1, 1e-5);
+
+  // 2. Archimedes Constant-Area Corridor invariance across |z| <= r & exact dV_swept/dz === A_slice(z)
+  const ringArea = Math.PI * (1 - 0.25);
+  const corr1 = Engine.archimedesSliceState(Object.assign({}, hollow, { archimedesZNorm: 0.2 }), 0);
+  const corr2 = Engine.archimedesSliceState(Object.assign({}, hollow, { archimedesZNorm: -0.35 }), 0);
+  close(corr1.areaRing, ringArea, 1e-5);
+  close(corr2.areaRing, ringArea, 1e-5);
+  close(corr1.areaFrac, 1.0, 1e-5);
+  close(corr1.sweptV + corr1.remV, exactV, 1e-5);
+  assert.equal(corr1.regime, 'corridor');
+  assert.equal(corr1.regimeLabel, 'RING');
+
+  // Exact analytical corridor volume fraction = 3*eta*(1+eta) / (2*(1+eta+eta^2))
+  const eta = 0.5;
+  const expectedCorrFrac = (3 * eta * (1 + eta)) / (2 * (1 + eta + eta * eta));
+  close(corr1.corridorVolFrac, expectedCorrFrac, 1e-5);
+
+  // Finite-difference check of Fundamental Theorem of Calculus: dV_swept/dz == A_slice(z)
+  const eps = 1e-3;
+  const solid = { r: 1.0, rIn: 0, archimedesAuto: false, archimedesZNorm: 0.46, toggles: { resonanceMode: true } };
+  const sMid = Engine.archimedesSliceState(solid, 0);
+  const sPlus = Engine.archimedesSliceState(Object.assign({}, solid, { archimedesZNorm: 0.46 + eps }), 0);
+  const sMinus = Engine.archimedesSliceState(Object.assign({}, solid, { archimedesZNorm: 0.46 - eps }), 0);
+  const fdRate = (sPlus.sweptV - sMinus.sweptV) / (2 * eps);
+  close(fdRate, sMid.areaRing, 1e-3, 'dV_swept/dz equals live Archimedes cap area pi*(R^2 - z^2)');
+  close(sMid.areaRing, Math.PI * (1 - 0.46 * 0.46), 1e-5);
+  assert.equal(sMid.regime, 'cap');
+  assert.equal(sMid.inCavitySpan, false);
+
+  // 3. gestaltMonadScore auto-shifts V3 into live A(z) when Resonance is active (even with Order N & Conjugate active)
+  const mCap = Engine.gestaltMonadScore(
+    Object.assign({}, solid, { twinMode: 'conjugate', toggles: { resonanceMode: true, strobeN: true } }),
+    { playT: 0 }
+  );
+  assert.equal(mCap.keys.length, 8, 'keeps 8 total Gestalt Monad keys');
+  assert.equal(mCap.autoKeyId, 'V3');
+  assert.equal(mCap.activeKey.clef, 'A(z)');
+  assert.equal(mCap.activeKey.parts.hasSlice, true);
+  assert.equal(mCap.activeKey.parts.inCavitySpan, false);
+  assert.equal(mCap.activeKey.stream.symbol, '∫A');
+  assert.ok(mCap.activeKey.formulaText.includes('π(R² − z²)'));
+  assert.ok(mCap.activeKey.stream.scalar.includes('CAP'));
+
+  // Default hollow cavity (rIn = 0.45, off self-similar locks) auto-selects V3 -> A(z) RING corridor
+  const mRing = Engine.gestaltMonadScore(
+    Object.assign({}, hollow, { rIn: 0.45, archimedesZNorm: 0.25 }),
+    { playT: 0 }
+  );
+  assert.equal(mRing.autoKeyId, 'V3');
+  assert.equal(mRing.activeKey.clef, 'A(z)');
+  assert.equal(mRing.activeKey.parts.inCavitySpan, true);
+  assert.ok(mRing.activeKey.formulaText.includes('π(R² − r²)'));
+  assert.ok(mRing.activeKey.stream.scalar.includes('RING'));
+  assert.equal(mRing.slice.active, true);
+
+  // At exact 2:1 Octave lock (rIn = 0.5), auto key respects selfSim while pinning V3 still exposes A(z) RING
+  const mRingPin = Engine.gestaltMonadScore(
+    Object.assign({}, hollow, { archimedesZNorm: 0.25 }),
+    { playT: 0, pinnedKey: 'V3' }
+  );
+  assert.equal(mRingPin.autoKeyId, 'selfSim');
+  assert.equal(mRingPin.activeKey.clef, 'A(z)');
+  assert.equal(mRingPin.activeKey.parts.inCavitySpan, true);
+
+  // 4. With Resonance OFF, V3 remains the classic static volumetric seed
+  const mOff = Engine.gestaltMonadScore(
+    Object.assign({}, hollow, { toggles: {} }),
+    { playT: 0, pinnedKey: 'V3' }
+  );
+  assert.equal(mOff.activeKey.clef, 'V₃');
+  assert.equal(mOff.activeKey.parts.hasSlice, false);
+  assert.equal(mOff.activeKey.stream.symbol, 'R64');
+  assert.equal(mOff.slice.active, false);
+});

@@ -36,8 +36,8 @@ test('manifest identity, catalog and selectors', () => {
   assert.equal(m.schemaVersion, 1);
   assert.equal(m.tools.length, 9);
   assert.deepEqual(m.tools.map((t) => t.name), AgentCore.TOOL_NAMES);
-  assert.equal(m.catalog.presets.length, 14);
-  assert.deepEqual(m.catalog.presets.map((p) => p.index), [...Array(14).keys()]);
+  assert.equal(m.catalog.presets.length, 15);
+  assert.deepEqual(m.catalog.presets.map((p) => p.index), [...Array(15).keys()]);
   assert.equal(m.deeplink.tabs.join(','), 'scopes,harmonics,frobenius,bits,agent');
   assert.equal(m.deeplink.defaults.preset, 12);
   assert.equal(m.ui.bridge, 'window.ramanujanSphere');

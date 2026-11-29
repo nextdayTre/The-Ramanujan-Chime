@@ -88,7 +88,7 @@
             "preset": {
               "type": "integer",
               "minimum": 0,
-              "maximum": 13,
+              "maximum": 14,
               "description": "Base preset index (see manifest.catalog.presets). Default 12 (Four-Bit Orbit)."
             },
             "formulas": {
@@ -249,7 +249,7 @@
             "preset": {
               "type": "integer",
               "minimum": 0,
-              "maximum": 13,
+              "maximum": 14,
               "description": "Base preset index (see manifest.catalog.presets). Default 12 (Four-Bit Orbit)."
             },
             "formulas": {
@@ -381,7 +381,7 @@
             "preset": {
               "type": "integer",
               "minimum": 0,
-              "maximum": 13,
+              "maximum": 14,
               "description": "Base preset index (see manifest.catalog.presets). Default 12 (Four-Bit Orbit)."
             },
             "formulas": {
@@ -794,6 +794,12 @@
           "name": "Custom Formula Patch",
           "group": "Custom",
           "note": "Free modular patch bay — write any x(t), y(t), z(t) expression using u, r, rIn, K, a, b, weierstrass, morlet, fourierSquare, sin, cos, etc."
+        },
+        {
+          "index": 14,
+          "name": "Supergolden_Oscillation — 8^+32 · T ↔ ψ Self-Similar Breather",
+          "group": "State-Space & Modulated Patches",
+          "note": "Supergolden_Oscillation: 8^+32 Observer-Locked (Ξ = 1.00×, T = 466ps) Conductive Mesh torus breather. BitWave Reg drives Outer R & Ratio n while the Lock-V Jacobian (η²) feeds Cavity r and Tuner Δ¢ steers Ratio m — sweeping the maximized cavity right onto Supergolden ψ (1 − η³ = η, α ≈ 1.4656) at every apex!"
         }
       ]
     },

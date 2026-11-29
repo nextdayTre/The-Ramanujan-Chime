@@ -326,6 +326,116 @@ From this single dimensional ladder emerge the three Stage 4 field laws proven i
    - Collapsing wall thickness $\Delta(\lambda) = (1-\lambda)(R-r) \to 0$ and depth $z(\lambda) = (1-\lambda)z \to 0$ morphs a 3D luminous green hollow shell smoothly into a 2D monotone-cubic green BitWave spline over `#000000` silence, pivoted cleanly at nibble `0x8` (`1000₂` $\equiv 0.0$) with Resonant Attraction ($\kappa = 1 \implies -\infty\text{ dB}$ null lock) and next-shell width doubling $S_k \to S_{k+1}$ ($M \to 2M$ nibbles).
    - Reusing `fourBitOrbit()`'s rotating antipodal right-triangle bows (`1000 ↔ 0001`) yields instantaneous quadrature power area $\mathcal{A}_\triangle(\theta) = \frac{1}{2}(R\sin\theta)^2$ and closest midpoint approach $d_{\text{mid}}(\theta) = R\sqrt{1 - \frac{1}{2}\sin^2\theta} \in [R/\sqrt{2},\, R]$ — placing a built-in **$-3\text{ dB}$ half-power cavity contact threshold** at $\eta = 1/\sqrt{2} \approx 0.7071$ that deflects a top-down Richter-Scale yaw needle $\delta\psi(t)$ to crystallize live 4-bit BitWave hex registers directly from cavity signals.
 
+### 5.8 Topological Extension: Wormhole Windchime Throats, Archimedes' Napkin-Ring Seed & BitWave $W(N)\to W(N/2)$ Sawtooth Compaction
+
+Whereas the hollow sphere $V_{\text{hollow}} = \frac{4}{3}\pi(R^3 - r^3)$ is genus $0$ ($\chi = 2$), boring a cylindrical resonant throat (chime pipe) of radius $r_0$ straight through the sphere of radius $R$ shifts the vessel to genus $\ge 1$ and produces **Archimedes' Napkin-Ring Seed** (`Engine.throatCalculus`), with pipe half-height $H = \sqrt{R^2 - r_0^2}$ (total pipe length $h = 2H$):
+
+$$\boxed{V_{\text{throat}}(R, r_0) \;=\; \frac{4}{3}\pi\big(R^2 - r_0^2\big)^{3/2} \;=\; \frac{4}{3}\pi H^3 \;=\; \frac{4}{3}\pi R^3\big(1 - \eta^2\big)^{3/2}}$$
+
+1. **Exact Throat Derivative Ladder & Ellis Wormhole `Lock V` Hyperbola:**
+   - **1st derivatives:** $\partial_R V_{\text{throat}} = +4\pi R H = +A_{\text{zone}}$ (outer spherical zone area) and $\partial_{r_0} V_{\text{throat}} = -4\pi r_0 H = -A_{\text{pipe}}$ (inner cylindrical throat wall area).
+   - **Master unit-time rate law & $\ell = 1$ Dipole Jacobian:**
+     $$\frac{\dot{V}_{\text{throat}}}{V_{\text{throat}}} \;=\; 3\,\frac{\dot{R}}{R} \;-\; \frac{3\eta}{1 - \eta^2}\,\dot{\eta}, \qquad \left.\frac{dR}{dr_0}\right|_{V_{\text{throat}}} \;=\; \frac{r_0}{R} \;=\; \eta$$
+     Holding $V_{\text{throat}}$ constant locks the chime pipe length $h = 2H = \text{const}$ while sweeping the outer sphere along the **exact Ellis–Bronnikov wormhole hyperbola** $R(r_0) = \sqrt{H^2 + r_0^2} = H\,{}_1F_0(\tfrac{1}{2};\,;\,\eta^2)$.
+   - **Exact $-3\text{ dB}$ Maximum-Area Pipe Lock ($\eta = 1/\sqrt{2}$):**
+     The second derivative with respect to throat radius,
+     $$\partial_{r_0}^2 V_{\text{throat}} \;=\; -\frac{dA_{\text{pipe}}}{dr_0} \;=\; 4\pi\,\frac{2r_0^2 - R^2}{H} \;=\; 0 \quad\Longleftrightarrow\quad \eta \;=\; \frac{r_0}{R} \;=\; \frac{1}{\sqrt{2}}$$
+     vanishes at the exact same $-3\text{ dB}$ half-power threshold as the 4-Bit Violin Bow (§5.6), where the inner pipe hits **maximum possible lateral surface area** ($A_{\text{pipe,max}} = 2\pi R^2 = \frac{1}{2}\cdot 4\pi R^2$, exact $-3.01\text{ dB}$ area parity) and becomes a **1:1 square cylinder** ($H/r_0 = 1$). Unlike the hollow sphere ($\partial_R \partial_r V = 0$), the mixed partial $\partial_R \partial_{r_0} V_{\text{throat}} = -4\pi R r_0 / H \neq 0$ couples the throat bore directly to the outer rim.
+
+2. **The Analytic Harmonic Staff $F_n(w)$ & Subtractive Voice Composition (`SOLO = V − NOT(Voice)`):**
+   Rather than simulating separate discrete cylinders, all $2n$ alternating throats ($+4\pi q$ red mouths at $w_{\text{even}}$ and $-4\pi q$ blue mouths at $w_{\text{odd}}$ on ring radius $a$), both sheets, every equipotential ring ($\Phi = \text{const}$), and every electric field line ($\Psi = \text{const}$) descend from **one closed-form complex potential** (`Engine.windchimeStaffPotential`, `Engine.windchimeHarmonicSeries`):
+   $$\boxed{F_n(w) \;=\; \Phi(w) + i\Psi(w) \;=\; \ln\!\left(\frac{w^n - a^n}{w^n + a^n}\right) \;=\; -2\sum_{m=0}^{\infty}\frac{1}{2m+1}\left(\frac{a}{w}\right)^{n(2m+1)}}$$
+   - **Free Algebraic Symmetries (Zero Extra Compute):**
+     - *Antipodal Null (`−F`):* Rotating by $\pi/n$ negates the staff identically: $F_n(w e^{i\pi/n}) = -F_n(w) \implies F + F_- \equiv 0$.
+     - *Cavity ↔ Carrier Radial Inversion:* Reflecting across the throat ring ($w \mapsto a^2/w$) leaves the potential invariant and shifts the stream function by $\pi$: $F_n(a^2/w) = F_n(w) + i\pi$.
+     - *Ramanujan / Fourier Odd-Harmonic Bridge:* The exterior expansion is literally `fourierSquare`'s odd-harmonic weights $\frac{1}{2m+1}$ multiplied by `shellMultipoleTransfer`'s multipole decay $\eta^\ell = (a/|w|)^{n(2m+1)}$.
+   - **The Staff as Sheet Music (`VOICE_SOLO = V − μ·NOT(Voice)` over $t_0..t_n$):**
+     Just as $V_{\text{shell}} = V_{\text{outer}} - V_{\text{cavity}}$ and $\text{Re}(P) = \frac{1}{2}(P + \bar{P})$, isolating any musical voice (a single resonant pipe, a dipole pair, the `+` choir, or a single odd Ramanujan harmonic $m$) is pure algebraic complement subtraction $F_\mu = F_{\text{all}} - \mu\,F_{\neg\text{voice}}$, with dynamics ($\eta(t)$ along the `Lock V` hyperbola), tempo ($\theta(t)$), and key ($n \in \{1..4\}$) modulating one living expression.
+   - **Discrete Conductive Companion (`Engine.createWormholeWindchimeGraph`):** Splicing $M \in \{1,2,4,6\}$ waveguide pipes between two circular sheets gives the matching discrete Graph Laplacian ($\mathbf{L} = \mathbf{D} - \mathbf{A}$, genus $g = M - 1$, $\chi = 4 - 2M$) satisfying Discrete Gauss's Law at every mouth.
+
+3. **BitWave Sine Compaction $R = W(N) \to R = W(N/2)$ & $+X$ (`0001`) Camera PoV Sawtooth Duality (`Engine.bitwaveCompactSaw`):**
+   - Viewing the 4-Bit Orbit (`1000 ↔ 0001`) + stock `Sawtooth Wrap` from the camera PoV straight behind fixed `0001` (`+R, 0, 0`) collapses the `z = 0` plane edge-on into a vertical `1111 → 0000` cliff flanked by the rising diagonal Violin Bow ramps.
+   - Keeping the matching `0001`-facing front hemisphere ($\cos\theta \ge 0$, outer quarters `[0..N/4)` + `[3N/4..N)`) of a 128-bit (32-nibble) BitWave Sine compacts $W(N) \to W(N/2)$ bit-for-bit into the 64-bit register **`89ACDEEF00112356`** — rising from `0x8` to `0xF`, plunging vertically through `∞` (`F → 0`) at the midpoint, and climbing from `0x0` back to `0x8`. Auditioned live in [`spike/wormhole-windchime.html`](../spike/wormhole-windchime.html).
+
+---
+
+### 5.9 The Bijective Seed Formula ($V \rightleftarrows R_W$: *"a is to b as b is to a"*)
+
+The **Ramanujan Chime** and **BitWave** (`docs/BITWAVE-SEED-CALCULUS.md`) are two halves of a single algebraic duality: the Chime computes the **continuous 3D volumetric radial ladder** over the hollow sphere (terminating nilpotently at $\partial^4 V \equiv 0$, scaling in Base-8 $2^3$ Sentinel shells), while BitWave computes the **discrete 2D/1D cyclic phase ladder** over a bit-register circular Sine (closing cyclically under $\mathbb{Z}_4$ at $\operatorname{rol}(R_W, W) \equiv R_W$, permanently quantized on a Base-16 $Y \times$ 4-Bit $X$ dual radix):
+
+$$\underbrace{V = \frac{4}{3}\pi\big(R^3 - r^3\big)}_{\text{Chime 3D Seed (Base-8 · }\partial^4 V \equiv 0\text{)}} \quad\xrightleftharpoons[\text{3D Unfold }\lambda \to 0]{\text{2D Collapse }\lambda \to 1}\quad \underbrace{R_W[j] = \operatorname{clamp}_{0..15}\!\left(\operatorname{round}\!\left(7.5 + 7.5\sin\frac{2\pi j}{M}\right)\right) \in \mathbb{Z}_{16}}_{\text{BitWave Radial Seed (Base-16 × 4-Bit · }\mathbb{Z}_4\text{)}}$$
+
+1. **The Paired 5-Rung Dual Closure Table (`Engine.bitwaveSeedLadder`, `Engine.bijectiveSeedState`):**
+   Every Chime radial derivative rung mirrors an exact BitWave quarter-register rotation rung (`64-bit Sine = 8ADEFEDA85210125`):
+
+   | Rung | Side A — Chime 3D Radial Ladder (`js/engine.js`) | Duality | Side B — BitWave Cyclic $\mathbb{Z}_4$ Phase Ladder | Exact 64-Bit Vector |
+   | :---: | :--- | :---: | :--- | :--- |
+   | **0** | **Volume $V$:** $\frac{4}{3}\pi(R^3 - r^3)$ *(Conserved Staff · Lock V)* | `0 ↔ 0` | **`+sin θ`:** $R_W$ *(Circular Sine Carrier $P$)* | `8ADEFEDA85210125` |
+   | **1** | **Surface Flux $\partial V$:** $+4\pi R^2,\; -4\pi r^2$ *(Gauss $\pm 4\pi q$ · Jacobian $\eta^2$)* | `1 ↔ 1` | **`+cos θ`:** $\operatorname{rol}(R_W, W/4)$ *(+90° Quadrature)* | `FEDA852101258ADE` |
+   | **2** | **Circumf. & Tension $\partial^2 V$:** $8\pi R,\; -8\pi r \to 2\pi R$, Young–Laplace $2\gamma/R$, Triad | `2 ↔ 2` | **`−sin θ`:** $\operatorname{rol}(R_W, W/2)$ *(180° Phase Inverse)* | `852101258ADEFEDA` |
+   | **3** | **Pure $\pi$ Null $\partial^3 V$:** $+8\pi - 8\pi = 0$ *(float32 `0x40490FDB`)* | `3 ↔ 3` | **`−cos θ`:** $\operatorname{ror}(R_W, W/4)$ *(−90° Anti-Quadrature)* | `01258ADEFEDA8521` |
+   | **4** | **Nilpotent Radial Closure:** $\partial^4 V \equiv 0$ *(exact finite termination)* | `4 ↔ 4` | **Cyclic $\mathbb{Z}_4$ Closure:** $\operatorname{rol}(R_W, W) \equiv R_W$ *(exact period-4 return)* | `8ADEFEDA85210125` |
+
+2. **Exact Klein Four-Group ($V_4$), Nodal Masks & Discrete Derivatives:**
+   - **Nodal Masks:** $0\text{th} \oplus 2\text{nd} = \texttt{0FFFFFFF0FFFFFFF}$ (isolates zero-crossings $0\text{x}8 \oplus 0\text{x}8 = 0$), and $1\text{st} \oplus 3\text{rd} = \texttt{FFFF0FFFFFFF0FFF}$ (shifted by $W/4$).
+   - **The $+1$ Null Bridge:** $P + (\sim P) = \texttt{FFFFFFFFFFFFFFFF}$ (full-scale complement), whereas $P + (\sim P + 1) \equiv \texttt{0000000000000000} \pmod{2^W}$ (exact two's-complement null, matching Chime's $P + (-P) = 0$), and nibble-wise SWAR antipodal $P + \operatorname{anti}(P) = \texttt{1111111111101110}$. Palindrome nibble-reversal $\bar{P} = \operatorname{pal}(R_W)$ mirrors Chime's conjugate twin $\bar{P} = (x, -y, z)$.
+   - **Spatial Gray Edge Derivative ($\Delta_x$):** $\Delta_x(H) = H \oplus \operatorname{rol}(H, 4)$ gives `27311372D731137D` on smooth 64-bit Sine, and `1361301F0103163E` on the Natural Fold — where the isolated peak `0xF` at nibble index `7` flags the exact `∞` cliff seam (`F → 0`).
+   - **Width Natural Fold Derivative ($\Delta_W$):** Halving a $2W$-bit Sine across its centre seam (`Engine.bitwaveNaturalFoldHex`) produces `89ACDEEF00112356` ($128\text{b} \to 64\text{b}$) and `889AABCCDDEEEFFF0000111223345567` ($256\text{b} \to 128\text{b}$), with exact fold residuals $\Delta_W^{\oplus} = \texttt{0372203585302273}$ and $\Delta_W^{-} = \texttt{FECDE0147AF02231}$.
+
+3. **Live Gestalt Monad Expression Inside the Main Chime (`js/seed-formula.js`, `#seedFormulaDock`, `Σ Seed` / `E` key):**
+   Rather than living in an isolated spike—and without permanently occupying the stage—the seed expression is implemented as a toggleable, constant-density **Gestalt Monad** HUD overlay (§5.10) hidden by default (`state.toggles.seedFormula = false`) and controlled via **`Σ Seed`**, **`E`**, or its inline **`×`** button.
+
+---
+
+### 5.10 The Gestalt Monad, Musical Key-Changes & Dimensional Self-Similarity ($1 - \eta^d = \eta$)
+
+All expressions in The Ramanujan Chime share one stylistic and mathematical standard—the **Gestalt Monad**:
+
+> **Constant Visual Density & Fewest-Accidentals Scoring.** Just as Ramanujan's $1/\pi$ series increments a single upper bound while the surrounding equation stands motionless and converged digits illuminate beneath it—and just as a musical arranger writes a 4-measure **key change** rather than annotating every note with accidentals—the Chime expresses any moment through **one motionless core form** in whichever equivalent key eliminates the most clutter (`P`, `P̄`, `−P`, `V`, `Lock V`, `αᵈ`, `d(λ)`, `8^σ`, or `δ ↔ ∞`).
+
+1. **Origin $0 \leftrightarrow \infty$ & Audio Dirac $\delta$ Duality:**
+   - In audio DSP, a Dirac impulse $\delta_0$ concentrates total energy at the **Origin** ($t = 0$) yet spans all frequencies uniformly to **Infinity** ($\mathcal{F}\{\delta_0\}(\omega) \equiv 1$). On the Riemann sphere $\widehat{\mathbb{C}} = \mathbb{C} \cup \{\infty\}$, $0$ and $\infty$ are antipodal poles exchanged by inversion $w \mapsto 1/w$.
+   - Balancing an outward vector $x^n$ against its reciprocal return $x^{-n}$ preserves **constant visual density** regardless of scale: circular phase gives the Frobenius/Conjugate trace $P + \bar{P} = 2R\cos\theta$ (`HARMONY_ENGINE.md`), while real quadratic scale gives the exact Lucas prime balance $L_n = \varphi^n + (-\varphi)^{-n}$ ($\sqrt{3}, \sqrt{5} = \varphi^2 - \varphi^{-2}, \sqrt{7}, \sqrt{11}, \sqrt{29}, \sqrt{47}$).
+
+2. **Exact Dimensional Self-Similarity Law across Collapse $d = 3 - 2\lambda$ (`Engine.selfSimilarDimensionState`):**
+   Asking where the $d$-dimensional vessel shell fraction $(1 - \eta^d)$ equals the 1-dimensional linear radius ratio $\eta = r/R$ yields **one continuous equilibrium law** linking 3D Supergolden space ($\psi$), 2D Golden geometry ($\varphi$), and 1D BitWave halving ($2:1$):
+
+   $$\boxed{1 - \eta^d \;=\; \eta \quad\Longleftrightarrow\quad \alpha^d \;=\; \alpha^{d-1} + 1 \qquad (\alpha = R/r = 1/\eta)}$$
+
+   | Dimension $d$ | Collapse $\lambda$ | Vessel Geometry | Self-Similar Law | Exact Ratio $\alpha^*$ | Cavity $\eta^*$ | Acoustic Interval | Cavity / Shell Ratio |
+   | :---: | :---: | :--- | :---: | :---: | :---: | :---: | :---: |
+   | **$d = 3$** | $\lambda = 0$ | **3D Hollow Sphere** $V = \frac{4}{3}\pi(R^3 - r^3)$ | $\psi^3 = \psi^2 + 1$ | **Supergolden $\psi \approx 1.4656$** | $0.6823$ | **661.8¢** *(Narayana 3D; hits Cuban `19`)* | $\eta^2 = \left.\frac{dR}{dr}\right|_V$ |
+   | **$d = 2$** | $\lambda = \frac{1}{2}$ | **2D Archimedes Slice** $A = \pi(R^2 - r^2)$ | $\varphi^2 = \varphi + 1$ | **Golden $\varphi \approx 1.6180$** | $0.6180$ | **833.1¢** *(Bohlen Golden; $\varphi \pm 1 = \varphi^{2,-1}$)* | $\eta = \left.\frac{dR}{dr}\right|_A$ |
+   | **$d = 1$** | $\lambda = 1$ | **1D Collapsed BitWave** $L = 2(R - r)$ | $2^1 = 2^0 + 1$ | **Octave $2$** | $0.5000$ | **1200.0¢** *(Exact $W \to W/2$ fold)* | $1 = \left.\frac{dR}{dr}\right|_L$ |
+
+   At every $d \in [1, 3]$, this equilibrium automatically satisfies the exact Jacobian conservation identity:
+   $$\frac{V_{\text{cavity}}}{V_{\text{shell}}} \;=\; \frac{\eta^d}{1 - \eta^d} \;=\; \eta^{d-1} \;=\; \left.\frac{dR}{dr}\right|_{V_d}$$
+   In 3D, $\psi^3 - 1^3 = \psi^2$ has one real radial axis $\psi$ and one complex conjugate pair $(\zeta, \bar{\zeta})$—literally a 1D radial scale paired with a 2D circular oscillation—and its Narayana recurrence $A(n) = A(n-1) + A(n-3)$ (`1, 1, 1, 2, 3, 4, 6, 9, 13, 19…`) lands directly on the Chime's default Cuban prime `19` ($3^3 - 2^3$).
+
+3. **The Musical Key-Change Auto-Arranger (`Engine.gestaltMonadScore`):**
+   Every frame while `Σ Seed` is visible, `gestaltMonadScore(state, opts)` evaluates **eight interchangeable keys** (`V₃`, `Lock V`, `P̄`, `−P`, `αᵈ`, `d(λ)`, `8^σ`, `δ ↔ ∞`) of the exact same Chime moment and automatically conducts a key change to whichever form carries the fewest accidentals—rendering one motionless serif equation with live-ticking numerals above a single quiet converging digit/nibble stream. Clicking the Monad unfolds the **Interchangeable Key Strip** (`Auto` or any manual key), the live **$1 - \eta^d = \eta$ Triad**, and the paired **5-Rung Dual Closure**.
+
+4. **Timbral Medium & Fluid Observability ($s = -\gamma + i\omega$, `Engine.mediumTimbreState`):**
+   Both existing physical media—the 3D **Conductive Wireframe Mesh** (§5.6, golden-ratio icosahedron Laplacian $L = D - A$ with $\eta^\ell$ multipole filter) and the 2D **Viscoelastic Eikonal Tank** (§5.6, refractive $c_{\text{in}}/c_{\text{out}} = \alpha = R/r$ across $\rho = \eta$)—obey **one unified damped wave operator**:
+   $$\ddot{u} + 2\gamma\dot{u} + c^2 L u \;=\; g\,\eta^2(u_{\text{in}} - u) \quad\Longrightarrow\quad s_k \;=\; -\gamma \pm i\sqrt{\omega_k^2 - \gamma^2}, \qquad Q_k \;=\; \frac{\omega_k}{2\gamma}$$
+   Whereas the empty ("Oxygen") hollow sphere has $\gamma = 0$ (lossless chromatic scale), inserting fluid viscosity or shell damping acts as a **timbral modifier** (tuba / baritone-sax low-pass tilt & passive $C^1$ sine wavefold above $|u| > 0.85$) governed by two exact observability laws:
+   - **Overdamped Cutoff ($Q_k \le \frac{1}{2}$):** When $\gamma \ge \omega_k$ (or in `Heat` diffusion mode), oscillation vanishes before a single cycle completes.
+   - **Fluid Cycle-Completion Threshold:** For a pitch $\omega_k$ to complete $N_{\text{obs}}$ measurable cycles above observation floor $A_{\min}$ (`1/16`, one 4-bit nibble quantum / $-24\text{ dB}$) before viscous extinction, its amplitude must exceed $A_0 > A_{\min}\exp(\pi N_{\text{obs}} / Q_k)$—equivalently $N_{\text{obs}} = \frac{Q_k}{\pi}\ln(|u|_{\max} / A_{\min})$. When `Floor WT` runs in `Tank` mode, `gestaltMonadScore` automatically surfaces $s = -\gamma + i\omega$ and live $Q, N_{\text{obs}}, E_{\text{shell}}/E_{\text{tot}}$ inside the existing `δ ↔ ∞` key with zero extra UI chrome.
+
+5. **State-Space Coupling ($\Xi = 2^\sigma T$), Observer Lock ($\sigma + \log_2 T = 0$) & Sentinel Radiance Potential (`Engine.stateSpaceScale`):**
+   Coupling the spatial Sentinel octave register $\sigma \in [-24, +64]$ ($V_\sigma = 8^\sigma V_0(R^3 - r^3)$) with the logarithmic/dyadic **Floor Time-Zoom** aperture $T = T_{\text{fine}}\cdot 2^\zeta$ ($\zeta \in [-64, +24]$) yields **one dimensionless state-space clock ratio** without dragging or recomputing any cavity, fluid, mesh, or Order-$N$ geometry:
+   $$\mathcal{P}_{\sigma, T}(\tau) \;=\; 8^{\sigma}\,V_0\big(R^3 - r^3\big)\,\exp\!\Big(i\,\omega\big(t_0 + \Xi\,\tau\big)\Big), \qquad \Xi \;=\; 2^{\sigma}\,T \quad\Longleftrightarrow\quad \log_2 \Xi \;=\; \sigma + \log_2 T$$
+   - **Exact Observer Lock ($\sigma + \log_2 T = 0 \implies \Xi = 1$):** Zooming Floor Time $T$ down to $2^{-\sigma}$ cancels $+64$ octaves of Sentinel frequency doubling cleanly back to `1.00×` live observation with zero `float32` drift.
+   - **Radiance / Propagation Potential ($\Phi_{\text{rad}}(\sigma)$):** Enclosing Sentinel tiers elevate boundary propagation potential ($\Phi_{\text{rad}} = 1 + 0.22\log_2(1+\sigma)$ for $\sigma \ge 0$, surface flux $\mathcal{F}_{\text{rad}} = \eta^2 \Phi_{\text{rad}}$) across the CFL-stable Conductive Graph Laplacian mesh and Eikonal Wave Tank while the 3D `Floor` renders smooth RX 11-style logarithmic ruler subdivisions and outer radiance rings around the untouched sphere.
+
+6. **Live Archimedes Slice & Exact Cavalieri Seed Decomposition (`Engine.archimedesSliceState`):**
+   Wiring the sweeping axial Archimedes plane $z \in [-R, +R]$ directly into the volumetric seed $V_3$ closes the Cavalieri Fundamental Theorem of Calculus live inside the Gestalt Monad (`Σ Seed`, key `V₃ → A(z)` whenever `Resonance` is active, keeping all 8 keys intact):
+   $$V(R, r) \;=\; \int_{-R}^{+R} A_{\text{slice}}(\zeta)\,d\zeta \;=\; V_{\text{swept}}(z) + V_{\text{rem}}(z), \qquad \frac{dV_{\text{swept}}}{dz} \;=\; A_{\text{slice}}(z) \;=\; \pi\Big((R^2 - z^2) - (r^2 - z^2)_+\Big)$$
+   with exact closed-form cumulative volume $V_{\text{swept}}(z) = \pi\big(\tfrac{2}{3}R^3 + R^2 z - \tfrac{1}{3}z^3\big) - \pi\big(\tfrac{2}{3}r^3 + r^2 z_r - \tfrac{1}{3}z_r^3\big)$ ($z_r = \operatorname{clamp}(z, -r, r)$) and exact complement residual $V_{\text{rem}}(z) = V - V_{\text{swept}}(z)$:
+   - **Constant-Area Corridor ($|z| \le r$, $r > 0$):** $A_{\text{slice}}(z) \equiv \pi(R^2 - r^2) = \frac{1}{4}(\partial_R + \partial_r)V$ holds strictly invariant while $z$ ticks — giving a constant-energy spectral aperture across the cavity span (fraction $\frac{3\eta(1+\eta)}{2(1+\eta+\eta^2)}$ of total volume $V$).
+   - **Spherical Caps ($|z| > r$ or solid sphere $r = 0$):** $A_{\text{slice}}(z) = \pi(R^2 - z^2)$ tapers smoothly to $0$ at the poles $z = \pm R$, passing through exact $50\%$ volume symmetry ($V_{\text{swept}} = V_{\text{rem}} = \frac{1}{2}V$) as the slice crosses the $z = 0$ Cartesian $f(x)$ plane.
+   - **Foundation for Masked / Colander Resynthesis:** Splitting the conserved slice into swept/passed energy plus complement residual ($V_{\text{swept}} + V_{\text{rem}} \equiv V$) establishes the exact algebraic container for future Harmor-style additive pass masks $M(x, y)$ and inverted null-colander masks $1 - M(x, y)$ on the sweeping plane.
+
 ---
 
 ## 6. The Unified 3-Axis Master Frame & Scope Boundary
@@ -356,6 +466,8 @@ flowchart LR
 | **Axis 3 (RX 11 Time-Zoom)** | `sampleWindow`, `floorZoomSec`, `floorZoomLogFromSec`, `modularZoomPhase` | Main app (`Zoom Lens` & `6 · Floor WT`) |
 | **Parallel Bus & Clockwork (§5.3–5.5)** | `parallelVesselBus`, `bitwiseNotNullBridge`, `diatonicModeConjugate`, `clockworkCoupling`, `pollardRhoSlice` | Main app (`ChimeRack` Master Bus `#chimeBusBar` + `Helix` toggle) |
 | **Stage 4 Field Laws (§5.6)** | `sliceCalculus2D`, `cavalieriVolume`, `crossChimeSlice`, `createViscoelasticTank`, `sphericalHarmonicBasis25`, `sphericalHarmonicSpectrum`, `shellMultipoleTransfer`, `createSphericalWireframeGraph`, `cavityCollapseProfile`, `fourBitLockInYaw` | Standalone R&D spikes in [`spike/`](../spike/README.md) (`viscoelastic-slice.html`, `spherical-harmonics.html`, `violin-bow-collapse.html`) |
+| **Throat & Windchime Extension (§5.8)** | `solveThroatLockVR`, `throatCalculus`, `bitwaveCompactSaw`, `windchimeStaffPotential`, `windchimeHarmonicSeries`, `windchimeStaffStreamline`, `createWormholeWindchimeGraph` | Standalone R&D spike [`spike/wormhole-windchime.html`](../spike/wormhole-windchime.html) |
+| **Bijective Seed & Gestalt Monad (§§5.9–5.10)** | `bitwaveSineHex`, `bitwaveNaturalFoldHex`, `bitwaveSeedLadder`, `bijectiveSeedState`, `selfSimilarDimensionState`, `mediumTimbreState`, `archimedesSliceState`, `gestaltMonadScore` | Main app (toggleable `Σ Seed` / `E` Gestalt Monad score & dual-lens sheet in `js/seed-formula.js`) |
 
 ---
 
