@@ -1236,6 +1236,38 @@ body.harmor-void .viewport {
 .tele-item span { color: var(--muted); }
 .tele-item b { color: var(--text); font-weight: 600; }
 
+.dock-mute-btn {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: 4px;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  background: rgba(15, 22, 34, 0.72);
+  border: 1px solid var(--line-2);
+  color: var(--muted);
+  cursor: pointer;
+  white-space: nowrap;
+  transition: all 0.14s ease;
+}
+.dock-mute-btn:hover {
+  color: var(--text);
+  border-color: rgba(54, 214, 200, 0.55);
+}
+.dock-mute-btn.active {
+  background: rgba(54, 214, 200, 0.16);
+  border-color: rgba(54, 214, 200, 0.55);
+  color: var(--accent-bright);
+}
+.dock-mute-btn.muted {
+  background: rgba(255, 176, 77, 0.12);
+  border-color: rgba(255, 176, 77, 0.45);
+  color: #ffb04d;
+}
+
 .zone-badge {
   font-style: normal;
   font-weight: 700;
@@ -2684,6 +2716,8 @@ body[data-agent-active-tab="modlogic"] .dock { flex: 0 0 344px; height: 344px; }
   flex-direction: column;
   gap: 4px;
   overflow-y: auto;
+  flex: 0 0 auto;
+  max-height: 48%;
   min-height: 0;
 }
 .mod-src-row {
@@ -2754,7 +2788,10 @@ body[data-agent-active-tab="modlogic"] .dock { flex: 0 0 344px; height: 344px; }
 .mod-drag-handle:active { cursor: grabbing; }
 
 .mod-tap-section {
-  margin-top: auto;
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
   padding-top: 5px;
   border-top: 1px solid var(--line);
 }
@@ -2764,11 +2801,15 @@ body[data-agent-active-tab="modlogic"] .dock { flex: 0 0 344px; height: 344px; }
   letter-spacing: 0.08em;
   color: var(--muted);
   margin-bottom: 4px;
+  flex: 0 0 auto;
 }
 .mod-tap-grid {
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: 3px;
+  overflow-y: auto;
+  min-height: 0;
+  padding-right: 2px;
 }
 .mod-tap-chip {
   display: flex;
@@ -2780,6 +2821,38 @@ body[data-agent-active-tab="modlogic"] .dock { flex: 0 0 344px; height: 344px; }
   border: 1px solid var(--line);
   border-radius: 5px;
   font-size: 9.8px;
+  cursor: pointer;
+  transition: border-color 0.12s ease, background 0.12s ease;
+}
+.mod-tap-chip:hover {
+  border-color: var(--line-2);
+  background: rgba(255, 255, 255, 0.025);
+}
+.mod-tap-chip.inspected {
+  background: rgba(54, 214, 200, 0.09);
+}
+.mod-tap-lbl {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.mod-tap-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex: 0 0 auto;
+}
+.mod-tap-val {
+  font-style: normal;
+  font-size: 9px;
+  color: var(--muted);
+  min-width: 30px;
+  text-align: right;
+  opacity: 0.78;
+}
+.mod-tap-val.is-hot {
+  color: var(--text);
+  opacity: 1;
 }
 
 .mod-route-list {
@@ -3601,6 +3674,71 @@ body.harmor-void .floor-tank-badge {
 }
 .collapse-grid { margin-top: 4px; }
 .val-emerald { color: #6ee7a0; }
+.val-cyan { color: #67e8f9; }
+.itwave-morph-row { margin-top: 4px; }
+.floor-iw-bar {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px;
+  padding: 3px 8px;
+  background: rgba(6, 18, 22, 0.92);
+  border: 1px solid rgba(103, 232, 249, 0.36);
+  border-radius: 5px;
+  font-size: 10px;
+}
+.floor-iw-bar[hidden] { display: none !important; }
+.floor-iw-badge {
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: rgba(74, 242, 138, 0.14);
+  border: 1px solid rgba(74, 242, 138, 0.45);
+  color: #7affad;
+  font-size: 9.5px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+.floor-iw-badge.is-model {
+  background: rgba(255, 209, 102, 0.14);
+  border-color: rgba(255, 209, 102, 0.55);
+  color: #ffd166;
+}
+.floor-iw-btn.active {
+  background: rgba(103, 232, 249, 0.18) !important;
+  border-color: rgba(103, 232, 249, 0.62) !important;
+  color: #67e8f9 !important;
+}
+.floor-iw-slot {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  color: var(--muted);
+}
+.floor-iw-slot input {
+  width: 44px;
+  padding: 1px 4px;
+  border-radius: 4px;
+  border: 1px solid rgba(103, 232, 249, 0.32);
+  background: rgba(5, 11, 18, 0.9);
+  color: var(--text);
+  font-size: 10px;
+  font-family: inherit;
+}
+.floor-iw-demo {
+  color: #7affad !important;
+  border-color: rgba(74, 242, 138, 0.5) !important;
+}
+.floor-iw-stat {
+  color: #67e8f9;
+  font-size: 9.5px;
+  white-space: nowrap;
+  margin-left: auto;
+}
+body.harmor-void .floor-iw-bar {
+  background: rgba(2, 10, 5, 0.95);
+  border-color: rgba(0, 255, 102, 0.42);
+}
 .conductive-bar {
   margin-top: 6px;
   padding: 5px 6px;
@@ -3622,6 +3760,21 @@ body.harmor-void .floor-tank-badge {
 .cond-ping-btn {
   color: #ffd166 !important;
   border-color: rgba(255, 209, 102, 0.5) !important;
+}
+.cond-hold-btn.is-hold {
+  color: #ff6b7a !important;
+  border-color: rgba(255, 107, 122, 0.65) !important;
+  background: rgba(255, 107, 122, 0.16) !important;
+}
+.conductive-sliders {
+  margin-top: 5px;
+  gap: 6px;
+}
+.conductive-sliders .param-row {
+  margin-bottom: 0;
+}
+.conductive-sliders .param-head {
+  font-size: 9.5px;
 }
 .conductive-info {
   color: var(--muted);

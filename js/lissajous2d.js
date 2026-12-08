@@ -96,9 +96,16 @@
     }
     frameCtx.setLineDash([]);
 
+    var kv = (Harmony.engine && Harmony.engine.kleinV4State)
+      ? Harmony.engine.kleinV4State(state.kleinMorph, state.twinMode || 'both')
+      : null;
     var mode = state.twinMode || 'both';
-    var showAnti = (mode === 'antipodal' || mode === 'both');
-    var showConj = (mode === 'conjugate' || mode === 'both');
+    var showAnti = kv ? kv.showAnti : (mode === 'antipodal' || mode === 'both');
+    var showConj = kv ? kv.showConj : (mode === 'conjugate' || mode === 'both');
+    var aS = kv ? kv.antiScale : -1;
+    var cS = kv ? kv.conjYScale : -1;
+    var aW = kv ? kv.antiWeight : 1;
+    var cW = kv ? kv.conjWeight : 1;
 
     // VST A/B/C Reference Ghost Trajectory
     if (state.toggles && state.toggles.ghostRef && state.ghostPoints && state.ghostPoints.length > 1) {
@@ -125,34 +132,67 @@
     }
 
     if (points && points.length) {
-      // Antipodal twin (−x, −y)
+      // Antipodal twin (aS*x, aS*y)
       if (showAnti) {
-        frameCtx.strokeStyle = 'rgba(255,92,168,0.48)';
+        frameCtx.strokeStyle = 'rgba(255,92,168,' + (0.48 * aW).toFixed(3) + ')';
         frameCtx.lineWidth = 1.2;
         frameCtx.beginPath();
         var stA = false;
         for (var ia = 0; ia < points.length; ia++) {
           var pa = points[ia];
           if (pa.valid) {
-            var ax = cx - pa.x * scale, ay = cy + pa.y * scale;
+            var ax = cx + (aS * pa.x) * scale, ay = cy - (aS * pa.y) * scale;
             if (stA) frameCtx.lineTo(ax, ay); else { frameCtx.moveTo(ax, ay); stA = true; }
           } else stA = false;
         }
         frameCtx.stroke();
       }
 
-      // Conjugate twin (x, −y)
+      // Conjugate twin (x, cS*y)
       if (showConj) {
-        frameCtx.strokeStyle = 'rgba(255,176,77,0.52)';
+        frameCtx.strokeStyle = 'rgba(255,176,77,' + (0.52 * cW).toFixed(3) + ')';
         frameCtx.lineWidth = 1.2;
         frameCtx.beginPath();
         var stC = false;
         for (var ic = 0; ic < points.length; ic++) {
           var pc = points[ic];
           if (pc.valid) {
-            var ccx = cx + pc.x * scale, ccy = cy + pc.y * scale;
+            var ccx = cx + pc.x * scale, ccy = cy - (cS * pc.y) * scale;
             if (stC) frameCtx.lineTo(ccx, ccy); else { frameCtx.moveTo(ccx, ccy); stC = true; }
           } else stC = false;
+        }
+        frameCtx.stroke();
+      }
+
+      // Klein_State mod Cosine (+90° quadrature clef iP = (−y, x))
+      var kc = (Harmony.engine && Harmony.engine.kleinCosineState && (state.kleinCosMorph || 0) > 0.01)
+        ? Harmony.engine.kleinCosineState(state.kleinCosMorph, state.orderN, state.n)
+        : null;
+      if (kc && kc.showAnti) {
+        frameCtx.strokeStyle = 'rgba(167,139,250,' + (0.48 * kc.antiWeight).toFixed(3) + ')';
+        frameCtx.lineWidth = 1.15;
+        frameCtx.beginPath();
+        var stKA = false;
+        for (var ika = 0; ika < points.length; ika++) {
+          var pka = points[ika];
+          if (pka.valid) {
+            var kax = cx + (kc.antiScale * (-pka.y)) * scale, kay = cy - (kc.antiScale * pka.x) * scale;
+            if (stKA) frameCtx.lineTo(kax, kay); else { frameCtx.moveTo(kax, kay); stKA = true; }
+          } else stKA = false;
+        }
+        frameCtx.stroke();
+      }
+      if (kc && kc.showConj) {
+        frameCtx.strokeStyle = 'rgba(56,189,248,' + (0.52 * kc.conjWeight).toFixed(3) + ')';
+        frameCtx.lineWidth = 1.15;
+        frameCtx.beginPath();
+        var stKC = false;
+        for (var ikc = 0; ikc < points.length; ikc++) {
+          var pkc = points[ikc];
+          if (pkc.valid) {
+            var kcx = cx + (-pkc.y) * scale, kcy = cy - (kc.conjYScale * pkc.x) * scale;
+            if (stKC) frameCtx.lineTo(kcx, kcy); else { frameCtx.moveTo(kcx, kcy); stKC = true; }
+          } else stKC = false;
         }
         frameCtx.stroke();
       }
@@ -211,7 +251,10 @@
     }
     var w = sz[0], h = sz[1], dpr = sz[2];
 
-    var sig = [dirty, w, h, dpr, state.twinMode, !!state.toggles.strobeN, !!state.toggles.ghostRef, state.ghostRev || 0, state.orderN, (state.rIn || 0).toFixed(3)].join('|');
+    var cpSig = state._lastCollapseProfile ? (state._lastCollapseProfile.hex + '|' + (state.collapseLambda || 0).toFixed(3) + '|' + (state.attractKappa || 0).toFixed(3)) : '0';
+    var kmSig = (typeof state.kleinMorph === 'number' && isFinite(state.kleinMorph)) ? Math.round(state.kleinMorph * 100) : -1;
+    var kcmSig = (typeof state.kleinCosMorph === 'number' && isFinite(state.kleinCosMorph)) ? Math.round(state.kleinCosMorph * 100) : 0;
+    var sig = [dirty, w, h, dpr, state.twinMode, kmSig, kcmSig, !!state.toggles.strobeN, !!state.toggles.ghostRef, state.ghostRev || 0, state.orderN, (state.rIn || 0).toFixed(3), cpSig].join('|');
     if (sig !== lastSig) {
       trail = [];
       lastSig = sig;
@@ -242,9 +285,10 @@
     var pp = ph.point;
     window.__lissCross = pp ? { x: pp.x, y: pp.y, z: pp.z } : null;
 
+    var kvP = ph.klein || null;
     var mode = state.twinMode || 'both';
-    var showAnti = (mode === 'antipodal' || mode === 'both');
-    var showConj = (mode === 'conjugate' || mode === 'both');
+    var showAnti = kvP ? kvP.showAnti : (mode === 'antipodal' || mode === 'both');
+    var showConj = kvP ? kvP.showConj : (mode === 'conjugate' || mode === 'both');
 
     if (pp && pp.valid) {
       var px = cx + pp.x * scale, py = cy - pp.y * scale;

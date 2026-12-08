@@ -14,6 +14,18 @@ An interactive **3D spatial-synth visualizer and IEEE-754 `float32` mathematical
 
 ---
 
+## Suite Triage — Ramanujan Chime ⇌ BitWave ⇌ ItWave
+
+Part of the unified 3D → 1D → 2D/Audio Fourier Compression Loop ($\mathcal{S}_d(N) = A_d \cdot (\cos\theta_N, \sin\theta_N)$):
+
+| Tool | Dimension & Role | Primary Surface | Bridge Status | Deep Reference |
+|---|---|---|---|---|
+| **The Ramanujan Chime** | **3D** continuous hollow-sphere vessel & Morlet generator (`λ, κ` collapse; Archimedes scanning probe) | WebGL vessel + harmonic engine | **Live ⇌ BitWave** (`BroadcastChannel('bitwave-feed')`) | `Ramanujan Sphere/docs/VESSEL-CALCULUS.md` |
+| **BitWave** | **1D** discrete Base-16 × 4-bit phase-ring register, binary lane algebra, zero-float pop-position & symmetry checkpoints (intentionally FFT-free) | `bitwave-v2.html` + CLI / MCP | **Live ⇌ Chime** (D55); **Planned → ItWave** (`stpg-vec/1`) | `BitWave/docs/BITWAVE-ECOSYSTEM-MAP.md` · `BitWave/docs/BITWAVE-SEED-CALCULUS.md` |
+| **ItWave** | **2D/4D** configurable linear/log spectrogram, continuous ISTFT additive synthesizer & physical acoustic/radio carrier | Studio UI + CLI + `#stpg=` + MCP | **Planned ⇐ BitWave** (`stpg-vec/1`, Slot-0 Seed DNA) | `Itwave/docs/Fourier-Spec.md` |
+
+---
+
 ## Quick Start
 
 Zero build tools, zero npm install, and 100% offline-ready:
@@ -45,10 +57,12 @@ $$
 - **Parallel Perspective Bus (`P / −P / P̄ / ~P`) & RX 11 Time-Zoom ($T$):** Independent modulated sends sum linearly back to one coherent bus ($\dot{\mathcal{B}} = \sum w_j \mathcal{O}_j(\dot{\mathcal{P}}_j)$) with orthogonal energy conservation ($|E_+\mathcal{P}|^2 + |E_-\mathcal{P}|^2 = V^2$), while observer time-zoom $t(\tau) = t_0 + T\tau$ inspects any granularity from macro envelopes down to single 256-bit prime cycles without stretching the underlying chime.
 - **Outer Carrier ($R$), Inner Cavity ($r$), 4-Zone Telemetry & Cutaway (`C`):** Every sample is vertex-colored and metered live as **On Sphere** ($|P| \approx R$), **In Shell** ($r < |P| < R$), **In Cavity** ($|P| < r$), or **Outside** ($|P| > R$). See [`docs/VESSEL-CALCULUS.md`](./docs/VESSEL-CALCULUS.md) for the complete proofs.
 
-### 2. Two Distinct Twins: Antipodal ($-P$) vs. Conjugate ($\bar{P}$)
-Audio engineering and complex analysis use two different symmetries that are separated explicitly in the **TWIN** selector:
+### 2. Two Distinct Twins, Continuous Klein $V_4$ & Two-Clef `Klein cos`
+Audio engineering and complex analysis use two different symmetries separated explicitly in the **TWIN** selector and promoted to continuous LFO-routable dials in **Oscillator & Order**:
 - **Antipodal Twin $-P = (-x, -y, -z)$ (`−P Null`):** A 180° polarity flip on all axes. Summing $P + (-P) = 0$ is the classic mixing-console **phase-null test**.
 - **Conjugate Twin $\bar{P} = (x, -y, z)$ (`P̄ Conj`):** Negates only the imaginary/quadrature $y$-axis. Summing $P + \bar{P} = (2x, 0, 2z)$ cancels the imaginary component and collapses onto the **Real Trace**—the exact mechanism behind Euler's $\cos\theta = \frac{1}{2}(e^{i\theta} + e^{-i\theta})$, analytic Morlet wavelets, short Weierstrass point negation $(x, y) + (x, -y) = \mathcal{O}$, and Frobenius trace point counting.
+- **Continuous `Klein V₄` (`0..3`) & `Klein cos` (`mod cos · +¼T`) Dials:** Both are full `ModMatrix` LFO targets (see the **`Klein V4`** and **`Klein Clefs`** presets in **5 · Mod & Logic**). `Klein cos` applies the Klein four-group to the zero-cost $90^\circ$ quadrature clef transposition $iP = (-y, x, z)$ on the exact same sphere & Order-$N$ arrangement—revealing deterministic **Order $N \bmod 4$** alignment (`4|N LOCK`, `2|N HALF`, or prime/odd `INTERLEAVE`).
+- **Unitary 4D Phase Rotation (`Phase 4D β ∈ [−180°, +180°]`) & Orthogonal Monad $S_d(\theta;\,\beta) = A_d(e^{i\theta}, e^{i\beta}) \in \mathbb{C}^2$:** Promotes the discrete Klein/quadrature symmetries into a continuous, norm-preserving analytic Hilbert rotation (`hilbertQuadrature` with boundary-ramp detrending + `rotatePhase4D`). Sweeping $\beta$ drives exact **Poincaré-sphere chiral inversion**—**Cyan (`0°`, RHCP `+POLAR`) ↔ Gold (`±90°`, achiral diagonal wall $y' = \pm x$, `+3 dB` focus) ↔ Magenta (`±180°`, LHCP `−INVERT`)**—synchronized across 3D, 2D Lissajous, Dual Oscilloscope, and the live `Σ Seed` Monad ribbon.
 
 ### 3. The Four-Bit Orbit (`1000 ↔ 0001` Binary Palindrome & Quadray Sphere) (`B`)
 - **Binary Palindrome Hinge on the X-Axis:** The **Front $f(x)$ ($XY$) plane** ($z = 0$) and the **Top $XZ$ plane** ($y = 0$) intersect along the **X-axis**, touching the sphere of radius $R$ at two exact antipodal points representing the 4-bit binary palindrome pair **8 (`1000₂`)** and **1 (`0001₂`)**:
@@ -68,6 +82,7 @@ Audio engineering and complex analysis use two different symmetries that are sep
 - Inside the 3D sphere at $z = 0$ sits an inscribed Cartesian $f(x)/x$ scope dial (`2D f(x) Grid`, `F` camera snap).
 - Plot **Weierstrass's fractal** $W(x) = \sum_{k=0}^{K} a^k \cos(b^k \pi x)$, the **Short Weierstrass elliptic curve** $y^2 = x^3 + 7$ (`secp256k1`'s real slice), **Fourier odd-harmonic square waves**, or **2D Gabor/Morlet atoms** directly inside the sphere.
 - Toggle the **Zoom Lens (`Z`)** to inspect fractal self-similarity or Gibbs ringing at **$4\times$ to $256\times$** magnification—genuinely re-evaluating `Harmony.engine` in `float32` inside the red callout ring rather than upscaling pixels.
+- Toggle **`Spec`** in **Dual-Sphere Resonance** to turn the sweeping Archimedes axial slice itself into a live spectrogram / synthesizer plane that sweeps through the stationary $z = 0$ Cartesian spectrogram in **`Null −`** (exact $-\infty\text{ dB}$ zero-compute differential search at $z = 0$), **`Sum +`** (+6 dB constructive crossing), or **`Mod ×`** (quadrature ring modulation) mode.
 
 ### 5. Discrete Order $N$ Strobe (`N`) & Frobenius `secp256k1`
 - **Order $N$ Strobe:** Quantizes any continuous curve into $N$ discrete group steps $P_0, P_1, \dots, P_{N-1}$ with generator hop stride $n$:
@@ -81,6 +96,11 @@ $$
 $$
 - Standard 32-bit audio float (`float32`) has 24 significand bits (~**144.5 dB** dynamic range), representing $\pi$ as hex `0x40490FDB` (`3.14159274`).
 - While Leibniz/Gregory Fourier series require **millions of harmonics** to lock 24 bits of $\pi$, Ramanujan's modular-form series drops **~208 dB (~8 decimal digits) per term**—locking all 32 bits of `0x40490FDB` on the **$k = 0$ fundamental alone** (inspectable bit-for-bit in **Tab 2** and **Tab 4**).
+
+### 7. Two-Way Coupled PDEs, Unified LFO Ecosystem & Fluid Trackball Roll
+- **Two-Way Mesh $\rightleftarrows$ Trajectory Folding (`Fold χ ∈ [−1, +1]`):** Active trajectories sculpt the Stage 5C Conductive Laplacian icosphere locally (`injectTrajectoryDrive`) while the mesh's exact $C^\infty$ spherical tangent gradient $\nabla_{S^2} u$ pulls trajectories back into either **Subtractive Nodal Valleys** ($\chi < 0$, $-\nabla_{S^2}(\tfrac{1}{2}u^2)$) or **Additive Constructive Crests** ($\chi > 0$, $+\nabla_{S^2}(\tfrac{1}{2}u^2)$), leaving the unwarped orbit visible as a faint ghost reference. Live telemetry reports dominant spherical-harmonic symmetry ($\ell = 0..4$ via `decomposeSH`) and energy regime (`PUMPING` / `RINGING` / `ANNEALING` / `LOCKED`).
+- **Unified `5 · Mod & Logic` Control Surface (34 Targets · 21 Taps · 15 Operators):** Every PDE actuator across the Conductive Mesh (`Wave ↔ Heat`, `Osmosis ↔ Fold`, `Hold Gate`, `Mesh Excite`, `Fold χ`), Viscoelastic Eikonal Tank (`Tank Osm ↔ Fold`, `Tank Refract α`, `Tank Excite`, `Tank Visc`, `Tank Depth`, `Fluid Roll`), and Archimedes Slice (`Arch Null ↔ Sum`) is continuously LFO-routable alongside holographic **`Dim 4^d`** scaling ($N(d) = 4^d$: $4^1 = 4 \to 4^2 = 16 \to 4^3 = 64$).
+- **Fluid-Driven Trackball Roll (`Roll`):** Eikonal Tank central wave slope $\nabla u(0,0)$ torques the hollow vessel + conductive wire around the fixed epicenter via a singularity-free $\mathrm{SU}(2)$ unit quaternion—governed by the exact hollow-sphere moment-of-inertia ratio $\mu_I(\eta) = \frac{1-\eta^5}{1-\eta^3} \in [1, \tfrac{5}{3}]$, Floor Depth, Gain, and State-Space Radiance $\Phi$—while pushing an odd-parity dipole wake back into the Tank. See [`docs/ROSETTA-DEMO.md`](./docs/ROSETTA-DEMO.md) for the researcher + musician walkthrough.
 
 ---
 
@@ -102,6 +122,11 @@ $$
 | **Sentinels** | **Sawtooth Wrap — Finite Modulo ($\pm 1$)** | Clean hardware-style phase accumulator reset via `saw()` modulo |
 | **Sentinels** | **TANGENT — The `#DIV/0!` Sentinel Explosion** | $\tan(2\pi t)$ escaping the sphere toward IEEE-754 $\pm\infty$ (`0x7F800000`) |
 | **Custom** | **Custom Formula Patch** | Live whitelisted `float32` equation patch bay for arbitrary $x(t), y(t), z(t)$ |
+| **State-Space & Modulated** | **Supergolden_Oscillation — `8^+32 · T ↔ ψ`** | Observer-locked ($\Xi = 1.00\times$) Conductive Mesh torus breather sweeping onto Supergolden $\psi$ |
+| **State-Space & Modulated** | **ItWave Slice — 3D Collapse $\lambda \leftrightarrow$ Plasma-Orb $\mu$** | Live $S_d(N)$ quadrature endomorphism $\cos^2(\frac{\pi}{2}\mu)+\sin^2(\frac{\pi}{2}\mu)\equiv 1$ between 3D partials & 2D STFT |
+| **Rosetta Demos** | **Seed ↔ Barrel Unfolding — $N(d) = 4^d$** (`?preset=16`) | Continuous $d: 1 \leftrightarrow 3$ holographic unfolding (`5 ↔ 16 ↔ 64` cylindrical lattice) + two-way Nodal Fold $\chi$ |
+| **Rosetta Demos** | **DNA Supercoil & Nodal Fold — Klein Cos ↔ $\chi$** (`?preset=17`) | Parametric cavity pumping + two-clef Klein Cos double-helix + bipolar Nodal ↔ Crest folding with ghost reference |
+| **Rosetta Demos** | **Unified PDE Anneal — Mesh ⇄ Eikonal Tank ⇄ Slice** (`?preset=18`) | Autonomous closed-loop PDE feedback across Conductive Mesh, refractive Eikonal Tank & Archimedes `Null ↔ Sum` slice |
 
 ---
 
@@ -152,6 +177,7 @@ Ramanujan Sphere/
 ├── docs/
 │   ├── ARCHITECTURE.md     # Module boundaries, Float32 contract, and bloat-free extension guide
 │   ├── VESSEL-CALCULUS.md  # Foundational paper: derivatives, multitudes, RX 11 time-zoom, BitWave & Gestalt Monad
+│   ├── ROSETTA-DEMO.md     # Dual-vocabulary researcher + musician guide for Presets 16–18, 4^d, 4D Phase & Fluid Roll
 │   ├── 4bitOrbit.png       # Reference diagram: Front f(x) view of the 1000 (8) ↔ 0001 (1) orbit
 │   └── 4bitOrbitTop.png    # Reference diagram: Top XZ view with 1111/F apex and 8 ↔ 1 equatorial orbit
 ├── css/

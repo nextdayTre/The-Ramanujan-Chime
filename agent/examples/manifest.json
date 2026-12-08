@@ -88,7 +88,7 @@
             "preset": {
               "type": "integer",
               "minimum": 0,
-              "maximum": 14,
+              "maximum": 18,
               "description": "Base preset index (see manifest.catalog.presets). Default 12 (Four-Bit Orbit)."
             },
             "formulas": {
@@ -249,7 +249,7 @@
             "preset": {
               "type": "integer",
               "minimum": 0,
-              "maximum": 14,
+              "maximum": 18,
               "description": "Base preset index (see manifest.catalog.presets). Default 12 (Four-Bit Orbit)."
             },
             "formulas": {
@@ -381,7 +381,7 @@
             "preset": {
               "type": "integer",
               "minimum": 0,
-              "maximum": 14,
+              "maximum": 18,
               "description": "Base preset index (see manifest.catalog.presets). Default 12 (Four-Bit Orbit)."
             },
             "formulas": {
@@ -800,6 +800,30 @@
           "name": "Supergolden_Oscillation — 8^+32 · T ↔ ψ Self-Similar Breather",
           "group": "State-Space & Modulated Patches",
           "note": "Supergolden_Oscillation: 8^+32 Observer-Locked (Ξ = 1.00×, T = 466ps) Conductive Mesh torus breather. BitWave Reg drives Outer R & Ratio n while the Lock-V Jacobian (η²) feeds Cavity r and Tuner Δ¢ steers Ratio m — sweeping the maximized cavity right onto Supergolden ψ (1 − η³ = η, α ≈ 1.4656) at every apex!"
+        },
+        {
+          "index": 15,
+          "name": "ItWave Slice — 3D Collapse λ ↔ Plasma-Orb Morph μ",
+          "group": "State-Space & Modulated Patches",
+          "note": "ItWave Slice Endomorphism (Plasma-Orb): Opens at λ = 1, μ = 1 with the live Cross-Dimensional Harmonic Monad S_d(N) = A_d(cos θ, sin θ) ribbon and Plasma-Orb animation on the z = 0 slice while 1 · Scopes shows the live Fourier sine/cosine synthesis. Drag ItWave Morph μ (1 → 0) for exact quadrature endomorphism cos²(πμ/2) + sin²(πμ/2) = 1 into the collapsed 2D waveform, toggle Twin + Phase φ for continuous Klein V₄ inside the 2D spectrogram, or pull Collapse λ (1 → 0) to lift active partials into 3D!"
+        },
+        {
+          "index": 16,
+          "name": "Seed ↔ Barrel Unfolding — N(d) = 4^d (whatgoinon)",
+          "group": "Rosetta Demos (Two-Way & 4^d)",
+          "note": "Rosetta Demo 1 (Seed ↔ Barrel Unfolding): Couples Collapse dimension d = 3 − 2λ directly to holographic resolution N(d) = 4^d (4¹ spine → 4² hex slice → 4³ = 64 R₆₄ cylindrical barrel) while two-way Nodal Fold χ gently sculpts the Conductive Laplacian Mesh around the blooming lattice."
+        },
+        {
+          "index": 17,
+          "name": "DNA Supercoil & Nodal Fold — Klein Cos ↔ χ",
+          "group": "Rosetta Demos (Two-Way & 4^d)",
+          "note": "Rosetta Demo 2 (DNA Supercoil & Nodal Fold): Breathing hollow cavity + two-clef Klein Cos double-helix threading the pinched Conductive Laplacian Mesh. LFO 2 sweeps bipolar Fold χ across 0 (Subtractive Nodal-Valley Folding ↔ Additive Crest Locking) while the unwarped ghost orbit reveals the exact displacement vector."
+        },
+        {
+          "index": 18,
+          "name": "Unified PDE Anneal — Mesh ⇄ Eikonal Tank ⇄ Slice",
+          "group": "Rosetta Demos (Two-Way & 4^d)",
+          "note": "Rosetta Demo 3 (Unified PDE Anneal — Zero Manual Clicks): Full two-way 3D Conductive Mesh ⇄ 2D Viscoelastic Eikonal Tank ⇄ Archimedes Differential Slice feedback loop. LFOs sweep Fold χ and Wave↔Heat annealing, Gate == 0x8 bows Mesh Excite, Mesh uᵀLu drives 2D Tank ripples, and dominant spherical-harmonic mode ℓ steers Archimedes Null↔Sum interferometry."
         }
       ]
     },

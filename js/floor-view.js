@@ -46,14 +46,25 @@
   var filePlaying = false;
   var fileOffsetSec = 0;
   var fileStartCtxTime = 0;
+  var fileLoopStart = 0;
   var fileSourceNode = null;
   var fileGainNode = null;
+  var isDemoAudioActive = false;
+  var demoAudioKey = '';
+  var itwaveMuted = false;
   var detectedBpm = 120;
 
   // Timestamped BPM history ring buffer for live System Audio / Mic / Tone
   var HISTORY_MAX = 480; // ~8 seconds at 60 fps
   var historyRing = [];
+  var itwaveLiveRing = []; // { t, mags: Uint8Array, nyq } for live ItWave STFT rolling slice
+  var detectedL2 = null;
+  var itwaveCache = { key: '', frame: null };
+  var demoPcmCache = { key: '', demo: null, l2: null };
   var tempRowsPool = null;
+  var iwOffCv = null;
+  var iwOffCtx = null;
+  var iwImgData = null;
 
   function ensureTempPool() {
     if (tempRowsPool) return tempRowsPool;
@@ -147,7 +158,14 @@
   function stopAudio() {
     stopFileSource();
     stopLiveNodes();
+    isDemoAudioActive = false;
+    demoAudioKey = '';
+    itwaveMuted = false;
+    fileLoopStart = 0;
     historyRing = [];
+    itwaveLiveRing = [];
+    itwaveCache.key = '';
+    itwaveCache.frame = null;
     audioMode = 'synth';
     syncAudioUI();
   }
@@ -202,26 +220,41 @@
     if (!fileBuffer) return 0;
     if (filePlaying && audioCtx) {
       var cur = fileOffsetSec + (audioCtx.currentTime - fileStartCtxTime);
-      return fileDuration > 0 ? (cur % fileDuration) : 0;
+      if (fileDuration <= 0) return 0;
+      if (fileLoopStart > 0 && cur >= fileDuration) {
+        var loopSpan = Math.max(0.05, fileDuration - fileLoopStart);
+        return fileLoopStart + ((cur - fileLoopStart) % loopSpan);
+      }
+      return cur % fileDuration;
     }
     return fileOffsetSec;
   }
 
-  function startFilePlayback(offsetSec) {
+  function startFilePlayback(offsetSec, opts) {
     if (!fileBuffer) return;
+    opts = opts || {};
     var ac = ensureAudioCtx();
     if (!ac) return;
     stopLiveNodes();
     stopFileSource();
 
     fileOffsetSec = Math.max(0, Math.min(Math.max(0, fileDuration - 0.05), offsetSec || 0));
+    fileLoopStart = (opts.loopStart != null && opts.loopStart > 0 && opts.loopStart < fileDuration - 0.1)
+      ? opts.loopStart : 0;
     var src = ac.createBufferSource();
     src.buffer = fileBuffer;
     src.loop = true;
+    if (fileLoopStart > 0) {
+      src.loopStart = fileLoopStart;
+      src.loopEnd = fileDuration;
+    }
+    var initGain = opts.gain != null ? opts.gain : (itwaveMuted ? 0.0 : (isDemoAudioActive ? 0.28 : 0.85));
     if (!fileGainNode) {
       fileGainNode = ac.createGain();
-      fileGainNode.gain.value = 0.85;
+      fileGainNode.gain.value = initGain;
       fileGainNode.connect(ac.destination);
+    } else {
+      fileGainNode.gain.setTargetAtTime(initGain, ac.currentTime, 0.02);
     }
     src.connect(fileGainNode);
     src.start(0, fileOffsetSec);
@@ -268,6 +301,9 @@
       ac.decodeAudioData(reader.result.slice(0), function (decoded) {
         stopLiveNodes();
         stopFileSource();
+        isDemoAudioActive = false;
+        demoAudioKey = '';
+        fileLoopStart = 0;
         fileBuffer = decoded;
         fileSampleRate = decoded.sampleRate;
         fileDuration = decoded.duration;
@@ -285,10 +321,17 @@
         }
 
         detectedBpm = estimateBpm(fileMono, fileSampleRate);
+        var Engine = Harmony.engine;
+        detectedL2 = (Engine && typeof Engine.decodeItWaveL2Preamble === 'function')
+          ? Engine.decodeItWaveL2Preamble(fileMono, fileSampleRate)
+          : null;
+        if (detectedL2 && !detectedL2.ok) detectedL2 = null;
+        itwaveCache.key = '';
+        itwaveCache.frame = null;
         fileOffsetSec = 0;
         startFilePlayback(0);
         if (callbacks.onLoaded) {
-          callbacks.onLoaded({ name: fileName, duration: fileDuration, bpm: detectedBpm });
+          callbacks.onLoaded({ name: fileName, duration: fileDuration, bpm: detectedBpm, l2: detectedL2 });
         }
       }, function () {
         if (callbacks.onStatus) callbacks.onStatus('Decode failed');
@@ -412,7 +455,29 @@
     if (bTone) bTone.classList.toggle('active', audioMode === 'tone');
     if (bMic) bMic.classList.toggle('active', audioMode === 'mic');
     if (bSys) bSys.classList.toggle('active', audioMode === 'sys');
-    if (bUp) bUp.classList.toggle('active', audioMode === 'file');
+    if (bUp) bUp.classList.toggle('active', audioMode === 'file' && !isDemoAudioActive);
+    var bHudAudio = document.getElementById('btnItWaveAudio');
+    var iwAudible = (audioMode === 'file' && filePlaying && !itwaveMuted);
+    if (bHudAudio) {
+      bHudAudio.classList.toggle('active', iwAudible);
+      bHudAudio.innerHTML = iwAudible
+        ? '&#128266; Sound ON'
+        : (audioMode === 'file' && itwaveMuted ? '&#128263; Muted' : '&#128264; Sound');
+    }
+    var bDemo = document.getElementById('btnFloorIwDemo');
+    if (bDemo) {
+      bDemo.classList.toggle('active', iwAudible);
+      bDemo.innerHTML = iwAudible ? '&#128263; Mute' : '&#9834; Sound';
+    }
+    var bDockMute = document.getElementById('btnDockMute');
+    var iwMutedState = (audioMode === 'file' && itwaveMuted);
+    if (bDockMute) {
+      bDockMute.classList.toggle('active', iwAudible);
+      bDockMute.classList.toggle('muted', iwMutedState);
+      bDockMute.innerHTML = iwAudible
+        ? '&#128266; Mute'
+        : (iwMutedState ? '&#128263; Muted' : '&#128264; Sound');
+    }
 
     var bar = document.getElementById('floorFileBar');
     if (bar) bar.hidden = !fileBuffer;
@@ -505,6 +570,8 @@
       var nowSec = performance.now() * 0.001;
       historyRing.push({ t: nowSec, bins: curRow });
       if (historyRing.length > HISTORY_MAX) historyRing.shift();
+      itwaveLiveRing.push({ t: nowSec, mags: new Uint8Array(fftBuf), nyq: nyqLive });
+      if (itwaveLiveRing.length > HISTORY_MAX) itwaveLiveRing.shift();
 
       var poolLive = ensureTempPool();
 
@@ -1138,6 +1205,10 @@
       drawBitWaveScope(state, field, w, h, harmor);
       return;
     }
+    if (state.floorScopeView === 'itwave') {
+      drawItWave2DScope(state, state._lastItWaveFrame || getItWaveSliceFrame(state), w, h);
+      return;
+    }
 
     var isSpec = field.mode === 'spectrogram';
     var B = field.bins;
@@ -1283,11 +1354,475 @@
     }
   }
 
+  // ---- ItWave 2D Slice Spectrogram Frame & Audible Studio-Monitor Playback ----
+  function ensureCachedDemoPcm(state) {
+    var Engine = Harmony.engine;
+    if (!Engine || typeof Engine.renderItWaveDemoPcm !== 'function') return null;
+    var profile = (state && state.itwaveProfile) || 'physical-archive';
+    var profObj = (Engine.TRIAD_CHANNEL_PROFILES && Engine.TRIAD_CHANNEL_PROFILES[profile]) || null;
+    var freqAxis = (state && (state.itwaveAxis === 'linear' || state.itwaveAxis === 'log'))
+      ? state.itwaveAxis
+      : (profObj ? profObj.freqAxis : 'linear');
+    var slotDur = (state && state.itwaveSlotDur) ? Math.max(0.05, Math.min(20, Number(state.itwaveSlotDur))) : 0.25;
+    var useOutline = !(state && state.itwaveOutline === false);
+    var pcmKey = 'plasma-pcm|' + profile + '|' + freqAxis + '|' + slotDur.toFixed(3) + '|' + (useOutline ? 'out' : 'raw');
+    if (demoPcmCache.key !== pcmKey || !demoPcmCache.demo) {
+      var synthDemo = Engine.renderItWaveDemoPcm({
+        demoKind: 'plasma',
+        profile: profile,
+        freqAxis: freqAxis,
+        outline: useOutline,
+        rows: 64,
+        cols: 40,
+        slotDur: slotDur,
+        numSlots: 24,
+        includePreamble: true,
+        sr: 28000
+      });
+      var synthL2 = (typeof Engine.decodeItWaveL2Preamble === 'function')
+        ? Engine.decodeItWaveL2Preamble(synthDemo.pcm, synthDemo.sr, { profile: synthDemo.profile, rows: synthDemo.rows })
+        : null;
+      if (synthL2 && !synthL2.ok) synthL2 = null;
+      demoPcmCache = { key: pcmKey, demo: synthDemo, l2: synthL2 };
+    }
+    return demoPcmCache;
+  }
+
+  function loadItWaveDemoAudio(state, callbacks, startOffsetSec) {
+    callbacks = callbacks || {};
+    var cached = ensureCachedDemoPcm(state);
+    if (!cached || !cached.demo) return false;
+    var ac = ensureAudioCtx();
+    if (!ac) return false;
+    var demo = cached.demo;
+    var animOn = !(state && state.toggles && state.toggles.animate === false);
+    var monGain = (animOn && !itwaveMuted) ? 0.28 : 0.0;
+    var preOff = demo.preambleDurS || 1.0;
+
+    stopLiveNodes();
+    stopFileSource();
+    var buf = ac.createBuffer(1, demo.pcm.length, demo.sr);
+    buf.getChannelData(0).set(demo.pcm);
+    fileBuffer = buf;
+    fileSampleRate = demo.sr;
+    fileDuration = demo.pcm.length / demo.sr;
+    fileName = 'ItWave Plasma-Orb (' + (state && state.itwaveOutline === false ? 'Dense' : 'Canny') + ' · ' + demo.profile + ')';
+    fileMono = demo.pcm;
+    isDemoAudioActive = true;
+    demoAudioKey = cached.key;
+    detectedBpm = Math.round(60 / Math.max(0.15, demo.slotDur));
+    detectedL2 = cached.l2;
+    itwaveCache.key = '';
+    itwaveCache.frame = null;
+    // Start right on the Plasma-Orb frames (at preOff) and loop cleanly without repeating the L2 barcode chirp,
+    // while keeping the full L2 Slot-0 header at 0..preOff in the buffer for live CRC16 verification!
+    var startAt = (startOffsetSec != null) ? startOffsetSec : preOff;
+    startFilePlayback(startAt, { loopStart: preOff, gain: monGain });
+    if (callbacks.onLoaded) {
+      callbacks.onLoaded({ name: fileName, duration: fileDuration, bpm: detectedBpm, l2: detectedL2, isDemo: true });
+    }
+    return true;
+  }
+
+  // Pure volume mute/unmute — never freezes playback time or visual animation!
+  function toggleItWaveAudio(state, callbacks) {
+    if (audioMode === 'file' && fileBuffer) {
+      ensureAudioCtx();
+      if (!filePlaying) {
+        itwaveMuted = false;
+        startFilePlayback(fileOffsetSec, {
+          loopStart: fileLoopStart,
+          gain: isDemoAudioActive ? 0.28 : 0.85
+        });
+        return true;
+      }
+      itwaveMuted = !itwaveMuted;
+      if (audioCtx && fileGainNode) {
+        var baseG = isDemoAudioActive ? 0.28 : 0.85;
+        fileGainNode.gain.setTargetAtTime(itwaveMuted ? 0.0 : baseG, audioCtx.currentTime, 0.02);
+      }
+      syncAudioUI();
+      return !itwaveMuted;
+    }
+    itwaveMuted = false;
+    return loadItWaveDemoAudio(state, callbacks);
+  }
+
+  function getItWaveSliceFrame(state) {
+    var Engine = Harmony.engine;
+    if (!Engine || typeof Engine.itwaveSpectrogramFrame !== 'function') return null;
+    state = state || {};
+    var profile = state.itwaveProfile || 'physical-archive';
+    var profObj = (Engine.TRIAD_CHANNEL_PROFILES && Engine.TRIAD_CHANNEL_PROFILES[profile]) || null;
+    var freqAxis = (state.itwaveAxis === 'linear' || state.itwaveAxis === 'log')
+      ? state.itwaveAxis
+      : (profObj ? profObj.freqAxis : 'linear');
+    var slotDur = Math.max(0.05, Math.min(20, Number(state.itwaveSlotDur || 0.25)));
+    var frameMode = (state.itwaveFrameMode === 'rolling') ? 'rolling' : 'paged';
+    var useOutline = state.itwaveOutline !== false;
+    var wireActive = !!(state.toggles && state.toggles.wireframe);
+    var needEvent = (state.itwavePalette === 'event') || wireActive;
+    var P = 96, C = 96;
+
+    // 1. Uploaded WAV / MP3 / Audible ItWave Demo PCM -> Exact zero-decoder STFT framed to ItWave's slotDur!
+    if (audioMode === 'file' && fileMono && fileDuration > 0) {
+      // Pure volume mute & live hot-swap (keeps playing cleanly across λ: 1 -> 0 3D unwind!)
+      if (audioCtx && fileGainNode) {
+        var animA = !(state.toggles && state.toggles.animate === false);
+        var baseGainA = isDemoAudioActive ? 0.28 : 0.85;
+        var targetGain = (animA && !itwaveMuted) ? baseGainA : 0.0;
+        fileGainNode.gain.setTargetAtTime(targetGain, audioCtx.currentTime, 0.025);
+      }
+      if (isDemoAudioActive && filePlaying) {
+        var desiredKey = 'plasma-pcm|' + profile + '|' + freqAxis + '|' + slotDur.toFixed(3) + '|' + (useOutline ? 'out' : 'raw');
+        if (desiredKey !== demoAudioKey) {
+          var curT = getFileTimeSec();
+          var prevPre = fileLoopStart || 1.0;
+          var relFrac = Math.max(0, (curT - prevPre) / Math.max(0.1, fileDuration - prevPre));
+          var nextPre = 1.0;
+          var nextDur = nextPre + 24 * slotDur;
+          loadItWaveDemoAudio(state, null, nextPre + relFrac * (nextDur - nextPre));
+        }
+      }
+      var tNow = getFileTimeSec();
+      var preOff = (detectedL2 && detectedL2.ok && state.itwaveAutoL2 !== false)
+        ? (detectedL2.preambleDurS || 1.0)
+        : 0;
+      if (preOff >= fileDuration * 0.85) preOff = 0;
+
+      // Update file seek bar & time display even when 6 · Floor WT tab is closed
+      var scrub = document.getElementById('floorFileSeek');
+      if (scrub && document.activeElement !== scrub) {
+        scrub.value = String(fileDuration > 0 ? (tNow / fileDuration) : 0);
+      }
+      var timeEl = document.getElementById('floorFileTime');
+      if (timeEl) timeEl.textContent = fmtTime(tNow) + ' / ' + fmtTime(fileDuration);
+
+      var relT = Math.max(0, tNow - preOff);
+      var slotIdx = frameMode === 'paged' ? Math.floor(relT / slotDur) : Math.floor(tNow * 24);
+      var cacheKey = 'file|' + fileName + '|' + profile + '|' + freqAxis + '|' + slotDur.toFixed(3) + '|' + frameMode + '|' + (needEvent ? 1 : 0) + '|' + preOff.toFixed(2) + '|' + slotIdx;
+      var fr = (itwaveCache.key === cacheKey && itwaveCache.frame) ? itwaveCache.frame : null;
+      if (!fr) {
+        fr = Engine.itwaveSpectrogramFrame(fileMono, fileSampleRate, {
+          source: 'audio-stft',
+          profile: profile,
+          freqAxis: freqAxis,
+          slotDur: slotDur,
+          timeSec: tNow,
+          frameMode: frameMode,
+          preambleOffsetS: preOff,
+          rows: P,
+          cols: C,
+          fftSize: 1024,
+          includePrevSlot: needEvent
+        });
+        itwaveCache.key = cacheKey;
+        itwaveCache.frame = fr;
+      } else if (frameMode === 'paged') {
+        var tStart = preOff + fr.slotIndex * slotDur;
+        fr.scanFrac = Math.fround(Math.max(0, Math.min(1, (tNow - tStart) / slotDur)));
+        var scCol = Math.max(0, Math.min(fr.cols - 1, Math.floor(fr.scanFrac * (fr.cols - 1))));
+        for (var ap = 0; ap < fr.rows; ap++) fr.activeColMag[ap] = fr.plane[ap * fr.cols + scCol];
+      }
+      fr.l2Detected = !!(detectedL2 && detectedL2.ok);
+      fr.provenance = 'audio-stft';
+      fr.provenanceLabel = isDemoAudioActive
+        ? (fr.l2Detected ? 'LIVE MONITOR STFT ✓ · L2✓' : 'LIVE MONITOR STFT ✓')
+        : (fr.l2Detected ? 'AUDIO STFT ✓ · L2✓' : 'AUDIO STFT ✓');
+      fr.fileName = fileName;
+      return fr;
+    }
+
+    // 2. Live System Audio / Mic / Chime Tone -> Rolling STFT Spectrogram from live ring buffer
+    if ((audioMode === 'sys' || audioMode === 'mic' || audioMode === 'tone') && itwaveLiveRing.length > 0) {
+      var nowSec = performance.now() * 0.001;
+      var grid = Engine.channelFreqGrid(P, { profile: profile, freqAxis: freqAxis });
+      var plane = new Float32Array(P * C);
+      var deltaPlane = needEvent ? new Float32Array(P * C) : null;
+      var rowEnergy = new Float32Array(P);
+      var rankedRows = new Int32Array(P);
+      var totalSq = 0, bestRow = 0, bestE = -1;
+
+      for (var c = 0; c < C; c++) {
+        var colT = nowSec - (1 - (c / Math.max(1, C - 1))) * slotDur;
+        var sample = itwaveLiveRing[0];
+        for (var hi = itwaveLiveRing.length - 1; hi >= 0; hi--) {
+          sample = itwaveLiveRing[hi];
+          if (itwaveLiveRing[hi].t <= colT) break;
+        }
+        var mags = sample.mags;
+        var nyqL = Math.max(1, sample.nyq || 22050);
+        var mLen = mags.length;
+        for (var p = 0; p < P; p++) {
+          var bf = Math.max(0, Math.min(mLen - 1, (grid.freqs[p] / nyqL) * (mLen - 1)));
+          var b0 = Math.floor(bf);
+          var fB = bf - b0;
+          var v = ((mags[b0] * (1 - fB) + mags[Math.min(mLen - 1, b0 + 1)] * fB) / 255);
+          plane[p * C + c] = Math.fround(v);
+        }
+      }
+      for (var p2 = 0; p2 < P; p2++) {
+        var sq2 = 0, off2 = p2 * C;
+        for (var c2 = 0; c2 < C; c2++) {
+          var vv = plane[off2 + c2];
+          sq2 += vv * vv;
+          if (deltaPlane) {
+            var prevV = c2 > 0 ? plane[off2 + c2 - 1] : vv;
+            var dv = (vv - prevV) * 2.2;
+            deltaPlane[off2 + c2] = Math.abs(dv) > 0.04 ? Math.fround(Math.max(-1, Math.min(1, dv))) : 0;
+          }
+        }
+        var e2 = Math.sqrt(sq2 / C);
+        rowEnergy[p2] = Math.fround(e2);
+        rankedRows[p2] = p2;
+        totalSq += sq2;
+        if (e2 > bestE) { bestE = e2; bestRow = p2; }
+      }
+      for (var ri = 1; ri < P; ri++) {
+        var rk = rankedRows[ri], rke = rowEnergy[rk], rj = ri - 1;
+        while (rj >= 0 && rowEnergy[rankedRows[rj]] < rke) { rankedRows[rj + 1] = rankedRows[rj]; rj--; }
+        rankedRows[rj + 1] = rk;
+      }
+      var activeCol = new Float32Array(P);
+      for (var aci = 0; aci < P; aci++) activeCol[aci] = plane[aci * C + (C - 1)];
+      return {
+        source: audioMode === 'sys' ? 'sys-stft' : (audioMode === 'mic' ? 'mic-stft' : 'tone-stft'),
+        profile: grid.profile,
+        freqAxis: grid.freqAxis,
+        fMin: grid.fMin,
+        fMax: grid.fMax,
+        rows: P,
+        cols: C,
+        slotDur: Math.fround(slotDur),
+        frameMode: 'rolling',
+        slotIndex: 0,
+        slotCount: 1,
+        scanFrac: 1,
+        plane: plane,
+        deltaPlane: deltaPlane,
+        freqs: grid.freqs,
+        rowEnergy: rowEnergy,
+        rankedRows: rankedRows,
+        activeColMag: activeCol,
+        rms: Math.fround(Math.sqrt(totalSq / (P * C))),
+        peakRow: bestRow,
+        peakFreqHz: Math.fround(grid.freqs[bestRow] || 0),
+        l2Detected: false,
+        provenance: 'audio-stft',
+        provenanceLabel: 'LIVE AUDIO STFT ✓'
+      };
+    }
+
+    // 3. Built-in Deterministic 24-Frame Plasma-Orb Demo
+    //    - 'stft' (default): genuine Additive ISTFT PCM -> acoustic L2 CRC16 decode -> 1024-pt Radix-2 STFT!
+    //    - 'model': explicit pre-synthesis RGB source plane for honest A/B comparison (labeled MODEL Pre-STFT).
+    var srcMode = (state.itwaveSourceMode === 'model') ? 'model' : 'stft';
+    var totalSlots = 24;
+    var tNorm = ((Number(state.playT || 0) % 1) + 1) % 1;
+
+    if (srcMode === 'stft' && typeof Engine.renderItWaveDemoPcm === 'function') {
+      var cachedDemo = ensureCachedDemoPcm(state);
+      var pcmKey = cachedDemo ? cachedDemo.key : '';
+      var dPcm = cachedDemo ? cachedDemo.demo : null;
+      var dL2 = cachedDemo ? cachedDemo.l2 : null;
+      if (!dPcm) return null;
+      var preOffD = dPcm.preambleDurS || 1.0;
+      var rawSlotS = tNorm * totalSlots;
+      var sIdxS = Math.floor(rawSlotS) % totalSlots;
+      var timeSecS = preOffD + rawSlotS * slotDur;
+      var sKey = 'stft-rt|' + pcmKey + '|' + frameMode + '|' + (needEvent ? 1 : 0) + '|' + sIdxS;
+      var sFr = (itwaveCache.key === sKey && itwaveCache.frame) ? itwaveCache.frame : null;
+      if (!sFr) {
+        sFr = Engine.itwaveSpectrogramFrame(dPcm.pcm, dPcm.sr, {
+          source: 'pcm-stft-roundtrip',
+          profile: dPcm.profile,
+          freqAxis: dPcm.freqAxis,
+          slotDur: slotDur,
+          timeSec: timeSecS,
+          frameMode: frameMode,
+          preambleOffsetS: preOffD,
+          rows: P,
+          cols: 64,
+          fftSize: 1024,
+          lowDb: useOutline ? -52 : -60,
+          highDb: -6,
+          includePrevSlot: needEvent
+        });
+        sFr.l2Detected = !!(dL2 && dL2.ok);
+        sFr.provenance = 'audio-stft';
+        sFr.provenanceLabel = sFr.l2Detected
+          ? (useOutline ? 'PCM→STFT (Canny) ✓ · L2✓' : 'PCM→STFT ✓ · L2✓')
+          : 'PCM→STFT ✓';
+        itwaveCache.key = sKey;
+        itwaveCache.frame = sFr;
+      } else {
+        sFr.scanFrac = Math.fround(rawSlotS - Math.floor(rawSlotS));
+        var sCol = Math.max(0, Math.min(sFr.cols - 1, Math.floor(sFr.scanFrac * (sFr.cols - 1))));
+        for (var sap = 0; sap < sFr.rows; sap++) sFr.activeColMag[sap] = sFr.plane[sap * sFr.cols + sCol];
+      }
+      return sFr;
+    }
+
+    if (typeof Engine.itwaveDemoFrame === 'function') {
+      var rawSlot = tNorm * totalSlots;
+      var sIdx = Math.floor(rawSlot) % totalSlots;
+      var dKey = 'plasma-model|' + profile + '|' + freqAxis + '|' + slotDur.toFixed(3) + '|' + (useOutline ? 'out' : 'raw') + '|' + sIdx;
+      var dFr = (itwaveCache.key === dKey && itwaveCache.frame) ? itwaveCache.frame : null;
+      if (!dFr) {
+        dFr = Engine.itwaveDemoFrame(tNorm, { demoKind: 'plasma', profile: profile, freqAxis: freqAxis, outline: useOutline, slotDur: slotDur, rows: P, cols: C, totalSlots: totalSlots });
+        dFr.l2Detected = false;
+        dFr.provenance = 'model';
+        dFr.provenanceLabel = useOutline ? 'MODEL Canny (Pre-STFT)' : 'MODEL RGB (Pre-STFT)';
+        itwaveCache.key = dKey;
+        itwaveCache.frame = dFr;
+      } else {
+        dFr.scanFrac = Math.fround(rawSlot - Math.floor(rawSlot));
+        var dCol = Math.max(0, Math.min(dFr.cols - 1, Math.floor(dFr.scanFrac * (dFr.cols - 1))));
+        for (var dap = 0; dap < dFr.rows; dap++) dFr.activeColMag[dap] = dFr.plane[dap * dFr.cols + dCol];
+      }
+      return dFr;
+    }
+    return null;
+  }
+
+  function drawItWave2DScope(state, fr, w, h) {
+    ctx.fillStyle = '#03080d';
+    ctx.fillRect(0, 0, w, h);
+    if (!fr || !fr.plane) {
+      ctx.fillStyle = '#7dd3fc';
+      ctx.font = '600 11px "Cascadia Code", Consolas, monospace';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('Load an ItWave WAV/MP3 or raise ItWave Morph μ', w * 0.5, h * 0.5);
+      return;
+    }
+    var P = fr.rows, C = fr.cols;
+    if (!iwOffCv || iwOffCv.width !== C || iwOffCv.height !== P) {
+      iwOffCv = document.createElement('canvas');
+      iwOffCv.width = C;
+      iwOffCv.height = P;
+      iwOffCtx = iwOffCv.getContext('2d');
+      iwImgData = iwOffCtx.createImageData(C, P);
+    }
+    var pal = state.itwavePalette || 'demod';
+    var morphInfo = state._lastItWaveMorph || null;
+    var rowMask = (morphInfo && morphInfo.active && morphInfo.rowMask) ? morphInfo.rowMask : null;
+    var data = iwImgData.data;
+    var src = (pal === 'event' && fr.deltaPlane) ? fr.deltaPlane : fr.plane;
+    var twinMode = (state && state.twinMode) || 'off';
+    var klein = (twinMode !== 'off' && Harmony.engine && Harmony.engine.applyKleinV4ToPlane)
+      ? Harmony.engine.applyKleinV4ToPlane(src, P, C, { twinMode: twinMode, phaseRad: state.phaseRad || 0 })
+      : null;
+
+    for (var p = 0; p < P; p++) {
+      var maskW = rowMask ? rowMask[p] : 1.0;
+      var yImg = P - 1 - p;
+      var rowOff = p * C;
+      var imgOff = yImg * C * 4;
+      for (var c = 0; c < C; c++) {
+        var idxSrc = rowOff + c;
+        var v = src[idxSrc] * (rowMask ? (0.10 + 0.90 * maskW) : 1.0);
+        var r = 0, g = 0, b = 0;
+        if (pal === 'color' && fr.colorRgba) {
+          var maskF = rowMask ? (0.10 + 0.90 * maskW) : 1.0;
+          var co = idxSrc * 4;
+          r = Math.round(fr.colorRgba[co] * maskF);
+          g = Math.round(fr.colorRgba[co + 1] * maskF);
+          b = Math.round(fr.colorRgba[co + 2] * maskF);
+        } else if (pal === 'event') {
+          if (v > 0.01) {
+            var pv = Math.min(1, v);
+            r = Math.round(pv * 45);
+            g = Math.round(pv * 245);
+            b = Math.round(pv * 255);
+          } else if (v < -0.01) {
+            var nv = Math.min(1, -v);
+            r = Math.round(nv * 255);
+            g = Math.round(nv * 128);
+            b = Math.round(nv * 28);
+          }
+        } else if (pal === 'spectrum') {
+          var sv = Math.max(0, Math.min(1, v));
+          r = Math.round(Math.min(255, sv * 265));
+          g = Math.round(Math.min(255, Math.pow(sv, 1.35) * 185));
+          b = Math.round(Math.min(255, (0.35 + 0.65 * sv) * sv * 255));
+        } else {
+          // Demod neon green (matches 2d_slice_display.mp4 & Harmor green)
+          var gv = Math.max(0, Math.min(1, v));
+          r = Math.round(Math.pow(gv, 2.2) * 110);
+          g = Math.round(Math.pow(gv, 0.85) * 255);
+          b = Math.round(Math.pow(gv, 1.6) * 90);
+        }
+        if (klein) {
+          if (klein.conj && klein.cWeight > 0.01) {
+            var vc = Math.abs(klein.conj[idxSrc]) * klein.cWeight * 0.62 * (rowMask ? (0.1 + 0.9 * maskW) : 1);
+            if (vc > 0.02) {
+              r = Math.min(255, Math.round(r + vc * 255));
+              g = Math.min(255, Math.round(g + vc * 176));
+              b = Math.min(255, Math.round(b + vc * 64));
+            }
+          }
+          if (klein.anti && klein.aWeight > 0.01) {
+            var va = Math.abs(klein.anti[idxSrc]) * klein.aWeight * 0.58 * (rowMask ? (0.1 + 0.9 * maskW) : 1);
+            if (va > 0.02) {
+              r = Math.min(255, Math.round(r + va * 255));
+              g = Math.min(255, Math.round(g + va * 88));
+              b = Math.min(255, Math.round(b + va * 172));
+            }
+          }
+        }
+        var idx = imgOff + c * 4;
+        data[idx] = r; data[idx + 1] = g; data[idx + 2] = b; data[idx + 3] = 255;
+      }
+    }
+    iwOffCtx.putImageData(iwImgData, 0, 0);
+
+    var padL = 8, padR = 8, padT = 16, padB = 14;
+    var plotW = Math.max(20, w - padL - padR);
+    var plotH = Math.max(20, h - padT - padB);
+    ctx.imageSmoothingEnabled = true;
+    ctx.drawImage(iwOffCv, padL, padT, plotW, plotH);
+
+    // Subtle border & live scanline + bottom slot progress bar (matching 2d_slice_display.mp4)
+    ctx.strokeStyle = 'rgba(110, 231, 160, 0.35)';
+    ctx.lineWidth = 1;
+    ctx.strokeRect(padL + 0.5, padT + 0.5, plotW - 1, plotH - 1);
+
+    var scanX = padL + (fr.scanFrac || 0) * plotW;
+    ctx.strokeStyle = 'rgba(122, 255, 173, 0.72)';
+    ctx.beginPath();
+    ctx.moveTo(scanX, padT);
+    ctx.lineTo(scanX, padT + plotH);
+    ctx.stroke();
+
+    ctx.fillStyle = 'rgba(110, 231, 160, 0.22)';
+    ctx.fillRect(padL, padT + plotH + 3, plotW, 4);
+    ctx.fillStyle = '#4af28a';
+    ctx.fillRect(padL, padT + plotH + 3, plotW * (fr.scanFrac || 0), 4);
+
+    // Header HUD readout with explicit STFT vs MODEL provenance
+    var kTxt = morphInfo && morphInfo.active ? (' · K=' + morphInfo.activePartials + '/' + morphInfo.totalPartials) : '';
+    var provTxt = fr.provenanceLabel || (fr.l2Detected ? 'AUDIO STFT ✓ · L2✓' : 'MODEL (Pre-STFT)');
+    ctx.fillStyle = fr.provenance === 'model' ? '#ffd166' : '#7affad';
+    ctx.font = '600 9.5px "Cascadia Code", Consolas, monospace';
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'top';
+    ctx.fillText(
+      provTxt + ' · ' + fr.profile.toUpperCase() + ' (' + fr.freqAxis + ') · Slot ' + (fr.slotIndex + 1) + '/' + fr.slotCount + ' · T=' + fr.slotDur.toFixed(2) + 's' + kTxt,
+      padL, 3
+    );
+  }
+
   Harmony.FloorView = {
     init: init,
     update: update,
     setTankRippleHandler: function (fn) { tankRippleHandler = (typeof fn === 'function') ? fn : null; },
     getAudioOptions: getAudioOptions,
+    getItWaveSliceFrame: getItWaveSliceFrame,
+    loadItWaveDemoAudio: loadItWaveDemoAudio,
+    toggleItWaveAudio: toggleItWaveAudio,
+    isItWaveAudioPlaying: function () { return audioMode === 'file' && filePlaying && !itwaveMuted; },
+    getDetectedL2: function () { return detectedL2; },
     loadAudioFile: loadAudioFile,
     toggleFilePlay: toggleFilePlay,
     seekFile: seekFile,

@@ -222,21 +222,112 @@
           </div>
         </div>
 
+        <!-- Goal 2: Fourier Re-Composition Morph (μ) — 2D Sine/Cosine <-> ItWave Spectrogram on z = 0 Slice -->
+        <div class="param-row itwave-morph-row" data-mod-target="itwaveMorph" data-hint="itwaveMorph">
+          <div class="param-head">
+            <span class="param-lbl">
+              <label for="itwaveMorphSlider">ItWave Morph &mu;</label>
+              <span class="mod-badges" data-mod-badges="itwaveMorph"></span>
+            </span>
+            <output id="itwaveMorphOut" class="mono param-val val-cyan">0.00</output>
+          </div>
+          <div class="slider-wrap">
+            <div class="mod-range-bar" data-mod-bar="itwaveMorph"></div>
+            <input type="range" id="itwaveMorphSlider" min="0" max="1" step="0.01" value="0" data-default="0" />
+            <div class="mod-live-dot" data-mod-dot="itwaveMorph" hidden></div>
+          </div>
+        </div>
+
         <!-- Stage 5C: Conditional Graph Laplacian Conductive Icosphere & Y_l^m Strip (hidden unless Conductive Mesh is ON) -->
         <div id="conductiveMeshBar" class="conductive-bar mono" hidden>
           <div class="conductive-bar-row">
-            <div class="segmented compact-seg" role="group" aria-label="Conductive wireframe PDE mode">
+            <div class="segmented compact-seg" role="group" aria-label="Conductive wireframe PDE mode" data-mod-target="conductiveModeBlend" title="Drop LFO here to morph Wave ↔ Heat Diffusion">
               <button type="button" class="seg-btn cond-mode-btn active" data-cmode="wave" title="Conductive Wave PDE (∂²u = −c²Lu − γ∂u)">Wave</button>
               <button type="button" class="seg-btn cond-mode-btn" data-cmode="diffusion" title="Heat / Osmosis Diffusion PDE (∂u = −κLu)">Heat</button>
             </div>
-            <div class="segmented compact-seg" role="group" aria-label="Conductive mesh boundary">
+            <div class="segmented compact-seg" role="group" aria-label="Conductive mesh boundary" data-mod-target="conductiveBoundaryBlend" title="Drop LFO here to morph Osmosis ↔ Wavefold">
               <button type="button" class="seg-btn cond-bnd-btn active" data-cbnd="osmosis" title="Open Harmonics Osmosis radiation damping">Osm</button>
               <button type="button" class="seg-btn cond-bnd-btn" data-cbnd="wavefold" title="Passive C¹ sine wavefolding surface tension">Fold</button>
             </div>
-            <button type="button" id="btnCondPing" class="mini-btn cond-ping-btn" title="Ping a 3D wave ripple on the conductive icosphere (or Shift+Click anywhere on the 3D sphere!)">Ping</button>
+            <button type="button" id="btnCondHold" class="mini-btn cond-hold-btn" data-mod-target="conductiveHoldGate" title="Hold / Sculpt PDE tension (drop LFO/Gate here for automated Sculpt → Snap-Release!)">Live</button>
+            <button type="button" id="btnCondPing" class="mini-btn cond-ping-btn" data-mod-target="meshExcite" title="Ping 3D wave ripple (or drop LFO/Gate here for continuous trajectory-guided Mesh Excite!)">Ping</button>
             <button type="button" id="btnCondQuiet" class="mini-btn" title="Quiet conductive wireframe">0</button>
           </div>
-          <div id="conductiveInfoOut" class="conductive-info" title="Dirichlet surface-tension energy uᵀLu · Dominant Y_l^m harmonic · η^l outer shell transmission · Shift+Click sphere to ping">u<sup>T</sup>Lu 0.00 &middot; Y0,0 &middot; Shift+Click Ping</div>
+          <div class="param-grid-2 conductive-sliders">
+            <div class="param-row" data-mod-target="conductiveViscosity" data-hint="condVisc">
+              <div class="param-head">
+                <span class="param-lbl">
+                  <label for="condViscSlider">Damp &gamma;</label>
+                  <span class="mod-badges" data-mod-badges="conductiveViscosity"></span>
+                </span>
+                <output id="condViscOut" class="mono param-val val-cyan">0.028</output>
+              </div>
+              <div class="slider-wrap">
+                <div class="mod-range-bar" data-mod-bar="conductiveViscosity"></div>
+                <input type="range" id="condViscSlider" min="0.002" max="0.16" step="0.002" value="0.028" data-default="0.028" />
+                <div class="mod-live-dot" data-mod-dot="conductiveViscosity" hidden></div>
+              </div>
+            </div>
+            <div class="param-row" data-mod-target="conductiveCoupling" data-hint="condCoup">
+              <div class="param-head">
+                <span class="param-lbl">
+                  <label for="condCoupSlider">Strut g</label>
+                  <span class="mod-badges" data-mod-badges="conductiveCoupling"></span>
+                </span>
+                <output id="condCoupOut" class="mono param-val val-gold">9%</output>
+              </div>
+              <div class="slider-wrap">
+                <div class="mod-range-bar" data-mod-bar="conductiveCoupling"></div>
+                <input type="range" id="condCoupSlider" min="0" max="0.18" step="0.005" value="0.09" data-default="0.09" />
+                <div class="mod-live-dot" data-mod-dot="conductiveCoupling" hidden></div>
+              </div>
+            </div>
+          </div>
+          <div class="param-row" data-mod-target="foldCoupling" data-hint="foldCoupling" style="margin-top:4px;">
+            <div class="param-head">
+              <span class="param-lbl">
+                <label for="condFoldSlider" title="Bipolar Two-Way Mesh ↔ Trace Folding Coupling χ ∈ [−1, +1]: Negative = Subtractive Palindromic Nodal-Valley Fold; 0 = Free Orbit; Positive = Additive Constructive Crest Lock">Fold &chi; (Nodal &harr; Crest)</label>
+                <span class="mod-badges" data-mod-badges="foldCoupling"></span>
+              </span>
+              <output id="condFoldOut" class="mono param-val val-cyan">0.00</output>
+            </div>
+            <div class="slider-wrap">
+              <div class="mod-range-bar" data-mod-bar="foldCoupling"></div>
+              <input type="range" id="condFoldSlider" min="-1" max="1" step="0.02" value="0" data-default="0" />
+              <div class="mod-live-dot" data-mod-dot="foldCoupling" hidden></div>
+            </div>
+          </div>
+          <div class="param-grid-2 conductive-sliders" style="margin-top:4px;">
+            <div class="param-row" data-mod-target="conductiveModeBlend" data-hint="condModeBlend">
+              <div class="param-head">
+                <span class="param-lbl">
+                  <label for="condModeSlider">Wave&harr;Heat</label>
+                  <span class="mod-badges" data-mod-badges="conductiveModeBlend"></span>
+                </span>
+                <output id="condModeOut" class="mono param-val val-cyan">Wave</output>
+              </div>
+              <div class="slider-wrap">
+                <div class="mod-range-bar" data-mod-bar="conductiveModeBlend"></div>
+                <input type="range" id="condModeSlider" min="0" max="1" step="0.02" value="0" data-default="0" />
+                <div class="mod-live-dot" data-mod-dot="conductiveModeBlend" hidden></div>
+              </div>
+            </div>
+            <div class="param-row" data-mod-target="meshExcite" data-hint="meshExcite">
+              <div class="param-head">
+                <span class="param-lbl">
+                  <label for="condExciteSlider">Excite</label>
+                  <span class="mod-badges" data-mod-badges="meshExcite"></span>
+                </span>
+                <output id="condExciteOut" class="mono param-val val-gold">0.00</output>
+              </div>
+              <div class="slider-wrap">
+                <div class="mod-range-bar" data-mod-bar="meshExcite"></div>
+                <input type="range" id="condExciteSlider" min="-1" max="1" step="0.02" value="0" data-default="0" />
+                <div class="mod-live-dot" data-mod-dot="meshExcite" hidden></div>
+              </div>
+            </div>
+          </div>
+          <div id="conductiveInfoOut" class="conductive-info" title="Dirichlet potential tension uᵀLu · Kinetic snap velocity K · Dominant Y_l^m harmonic · η^l outer shell transmission · Shift+Click sphere to ping">u<sup>T</sup>Lu 0.00 &middot; K 0.00 &middot; Y0,0 &middot; Shift+Click Ping</div>
         </div>
       </section>
 
@@ -265,18 +356,67 @@
           </div>
         </div>
 
-        <div class="param-row" data-mod-target="phaseDeg" data-hint="phase">
+        <div class="param-grid-2">
+          <div class="param-row" data-mod-target="phaseDeg" data-hint="phase">
+            <div class="param-head">
+              <span class="param-lbl">
+                <label for="phaseSlider">Phase &phi;</label>
+                <span class="mod-badges" data-mod-badges="phaseDeg"></span>
+              </span>
+              <output id="phaseOut" class="mono param-val val-cyan">0&deg;</output>
+            </div>
+            <div class="slider-wrap">
+              <div class="mod-range-bar" data-mod-bar="phaseDeg"></div>
+              <input type="range" id="phaseSlider" data-agent-input="phase" min="-180" max="180" step="1" value="0" data-default="0" />
+              <div class="mod-live-dot" data-mod-dot="phaseDeg" hidden></div>
+            </div>
+          </div>
+
+          <div class="param-row" data-mod-target="phase4dDeg" data-hint="phase4d">
+            <div class="param-head">
+              <span class="param-lbl">
+                <label for="phase4dSlider">Phase 4D &beta;</label>
+                <span class="mod-badges" data-mod-badges="phase4dDeg"></span>
+              </span>
+              <output id="phase4dOut" class="mono param-val val-cyan">0&deg;</output>
+            </div>
+            <div class="slider-wrap">
+              <div class="mod-range-bar" data-mod-bar="phase4dDeg"></div>
+              <input type="range" id="phase4dSlider" min="-180" max="180" step="1" value="0" data-default="0" />
+              <div class="mod-live-dot" data-mod-dot="phase4dDeg" hidden></div>
+            </div>
+          </div>
+        </div>
+
+        <div class="param-row" data-mod-target="kleinMorph" data-hint="kleinMorph">
           <div class="param-head">
             <span class="param-lbl">
-              <label for="phaseSlider">Phase &phi;</label>
-              <span class="mod-badges" data-mod-badges="phaseDeg"></span>
+              <label for="kleinMorphSlider">Klein V<sub>4</sub></label>
+              <span class="param-sub">P &middot; &minus;P &middot; P&#772;</span>
+              <span class="mod-badges" data-mod-badges="kleinMorph"></span>
             </span>
-            <output id="phaseOut" class="mono param-val val-cyan">0&deg;</output>
+            <output id="kleinMorphOut" class="mono param-val val-gold">V&#8324;</output>
           </div>
           <div class="slider-wrap">
-            <div class="mod-range-bar" data-mod-bar="phaseDeg"></div>
-            <input type="range" id="phaseSlider" data-agent-input="phase" min="-180" max="180" step="1" value="0" data-default="0" />
-            <div class="mod-live-dot" data-mod-dot="phaseDeg" hidden></div>
+            <div class="mod-range-bar" data-mod-bar="kleinMorph"></div>
+            <input type="range" id="kleinMorphSlider" min="0" max="3" step="0.01" value="3" data-default="3" />
+            <div class="mod-live-dot" data-mod-dot="kleinMorph" hidden></div>
+          </div>
+        </div>
+
+        <div class="param-row" data-mod-target="kleinCosMorph" data-hint="kleinCos">
+          <div class="param-head">
+            <span class="param-lbl">
+              <label for="kleinCosSlider">Klein cos</label>
+              <span class="param-sub">mod cos &middot; +&frac14;T</span>
+              <span class="mod-badges" data-mod-badges="kleinCosMorph"></span>
+            </span>
+            <output id="kleinCosOut" class="mono param-val val-cyan">Off</output>
+          </div>
+          <div class="slider-wrap">
+            <div class="mod-range-bar" data-mod-bar="kleinCosMorph"></div>
+            <input type="range" id="kleinCosSlider" min="0" max="3" step="0.01" value="0" data-default="0" />
+            <div class="mod-live-dot" data-mod-dot="kleinCosMorph" hidden></div>
           </div>
         </div>
 
@@ -487,6 +627,7 @@
           <button type="button" class="hud-pill cam-btn" data-cam="top">Top XZ</button>
           <button type="button" class="hud-pill active" data-toggle="autoRotate" data-agent-toggle="autoRotate">Orbit</button>
           <button type="button" class="hud-pill accent-emerald" data-toggle="seedFormula" id="btnSeedFormula" title="Toggle Bijective Seed Formula HUD (V ⇄ R_W · E key)">&Sigma; Seed</button>
+          <button type="button" class="hud-pill accent-cyan" id="btnItWaveAudio" title="Play / Mute live synthesized ItWave PCM audio to your studio monitors (sample-locked to the z=0 STFT slice &amp; quadrature wire; volume follows sin(πμ/2))">&#128264; Sound</button>
         </div>
       </div>
 
@@ -684,6 +825,14 @@
           </div>
           <span id="resSliceZOut" class="slice-z-val">z=+0.45</span>
         </div>
+
+        <div class="res-slice-ctl res-spec-bar mono" role="group" aria-label="Archimedes Slice Spectrogram and Differential Mode" data-mod-target="archDiffMorph" title="Drop LFO here to continuously morph Archimedes Null (−1) ↔ Mod (0) ↔ Sum (+1)">
+          <button type="button" id="btnArchSpec" class="mag-chip" title="Project live Spectrogram / Analytic Synth Plane onto the sweeping Archimedes Slice and couple it differentially with the z=0 Cartesian plane">Spec</button>
+          <button type="button" class="mag-chip arch-diff-btn active" data-archdiff="null" title="Differential Null (−): subtract clean/blank Archimedes slice from z=0 Cartesian plane — matching content cancels to 0 (−∞ dB), revealing pure differential derivatives">Null &minus;</button>
+          <button type="button" class="mag-chip arch-diff-btn" data-archdiff="sum" title="Constructive Sum (+): add sweeping Archimedes slice spectrum into z=0 Cartesian plane (+6 dB on crossing)">Sum +</button>
+          <button type="button" class="mag-chip arch-diff-btn" data-archdiff="mod" title="Quadrature Modulation (×): use sweeping Archimedes slice &amp; helical phase to ring-modulate the z=0 Cartesian spectrogram">Mod &times;</button>
+          <span id="resDiffOut" class="slice-z-val" title="Live axial coupling α(z) and differential residual Δ dB between Archimedes &amp; Cartesian slices">&alpha;=0.00</span>
+        </div>
       </div>
 
       <!-- Floating Circular Zoom-Magnifier Lens (Weierstrass / Harmonic Micro-Scope) -->
@@ -788,7 +937,7 @@
             <button type="button" class="gm-key-btn" data-gmkey="conj" title="Conjugate Real Trace ½(P + P̄) = Re(P) · xⁿ ± x⁻ⁿ">P&#772;</button>
             <button type="button" class="gm-key-btn" data-gmkey="null" title="Antipodal Phase Null P + (−P) = 0">−P</button>
             <button type="button" class="gm-key-btn" data-gmkey="selfSim" title="Dimensional Self-Similarity 1 − ηᵈ = η (ψ / φ / 2)">&alpha;<sup>d</sup></button>
-            <button type="button" class="gm-key-btn" data-gmkey="collapse" title="Continuous Dimensional Descent d = 3 − 2λ">d(&lambda;)</button>
+            <button type="button" class="gm-key-btn" data-gmkey="collapse" title="Cross-Dimensional Harmonic Monad S_d(N) = A_d(cos θ, sin θ) · Collapse d(λ) &amp; ItWave Endomorphism Φ(μ)">S<sub>d</sub>(N)</button>
             <button type="button" class="gm-key-btn" data-gmkey="clef" title="State-Space Scale 8^σ · Ξ = 2^σ·T">8<sup>&sigma;</sup>&middot;T</button>
             <button type="button" class="gm-key-btn" data-gmkey="delta" title="Dirac Impulse Origin δ₀ ⇄ ∞ & Gray Edge Δₓ">&delta;&#8644;&infin;</button>
           </div>
@@ -885,6 +1034,7 @@
         </div>
 
         <div class="dock-bar-right">
+          <button type="button" id="btnDockMute" class="dock-mute-btn mono" title="Pure-volume monitor Mute / Sound toggle (keeps animation &amp; spectrogram running across all tabs)">&#128264; Sound</button>
           <div class="telemetry-strip mono">
             <span class="tele-item"><em id="statusReadout" class="zone-badge">ON SPHERE</em></span>
             <span class="tele-item"><span>|P|</span> <b id="distReadout">&mdash;</b></span>
@@ -1119,6 +1269,10 @@
             <button type="button" class="mini-btn mod-preset-btn" data-mpreset="tunerSweep" title="Lock V + slow Clef LFO sweeping Cavity r across harmonic locks while Tuner Δ¢ sympathetically bends Phase">Tuner Sweep</button>
             <button type="button" class="mini-btn mod-preset-btn" data-mpreset="primeGears" title="Step Order N strictly across cofactor-1 Prime Keys while Ratio m clicks along Composite Divisors">Prime Gears</button>
             <button type="button" class="mini-btn mod-preset-btn" data-mpreset="bwCollapse" title="Breathe 3D Hollow Cavity Collapse λ ↔ 2D BitWave spline while modulating Resonant Attraction κ & Phase">BW Collapse</button>
+            <button type="button" class="mini-btn mod-preset-btn" data-mpreset="barrierQ" title="Pro-Q 4 style Resonant Q Bell on |P|−R Barrier → Gain, Spectrogram Peak → Freq f &amp; 2D Quad dθ/dt → Prime Order N">Barrier Q</button>
+            <button type="button" class="mini-btn mod-preset-btn" data-mpreset="kleinOrbit" title="Continuously orbit the Klein Four-Group V4 (Off ↔ −P Null ↔ P̄ Conj ↔ V4 Both) via LFO while Phase sweeps quadrature">Klein V4</button>
+            <button type="button" class="mini-btn mod-preset-btn" data-mpreset="kleinClefs" title="Two-clef Klein V4 counterpoint: LFO 1 drives primary Klein V4 (Treble) while LFO 2 drives Klein mod Cosine (+¼T Bass Clef) on the same Order N arrangement">Klein Clefs</button>
+            <button type="button" class="mini-btn mod-preset-btn" data-mpreset="pdeFold" title="Unified Two-Way PDE Fold &amp; Anneal: LFO 1 sweeps bipolar Fold χ (Nodal ↔ Crest), LFO 2 morphs Wave ↔ Heat annealing, LFO 3 bows Mesh Excite on 0x8 crossings, and Mesh uᵀLu feeds Tank Excite!">PDE Fold</button>
             <button type="button" class="mini-btn mod-preset-btn mod-clear-btn" data-mpreset="clear">Clear</button>
           </div>
         </div>
@@ -1169,12 +1323,12 @@
               <button type="button" class="seg-btn floor-mode-btn" data-fmode="spectrogram" title="MiniMeters-style 2D center equalizer with 3D cavity dispersion">MiniMeters 3D</button>
               <button type="button" class="seg-btn floor-mode-btn" data-fmode="tank" title="Stage 5B: CFL-stable 2D Viscoelastic Eikonal Wave Tank (c_in/c_out = α = R/r) — click/drag the 2D disc below to drop ripples!">Eikonal Tank</button>
             </div>
-            <label class="mod-scrub-ctl" title="Vertical amplitude / height of the 3D floor">
+            <label class="mod-scrub-ctl" data-mod-target="floorDepth" title="Vertical amplitude / height of the 3D floor / Eikonal Tank (drop LFO here)">
               <span>Depth</span>
               <input type="range" id="floorDepthSlider" min="0.15" max="1.25" step="0.02" value="0.68" />
               <span id="floorDepthOut" class="mono">68%</span>
             </label>
-            <label class="mod-scrub-ctl" title="Smoothing (Wavetable) or 3D cavity dispersion spread (MiniMeters)">
+            <label class="mod-scrub-ctl" data-mod-target="floorSmooth" title="Smoothing (Wavetable), Dispersion (MiniMeters), or Eikonal Tank Viscosity (drop LFO here)">
               <span id="floorSmoothLbl">Smooth</span>
               <input type="range" id="floorSmoothSlider" min="0" max="1" step="0.02" value="0.52" />
               <span id="floorSmoothOut" class="mono">52%</span>
@@ -1214,18 +1368,20 @@
             <button type="button" id="btnFloorTone" class="mini-btn floor-audio-btn" title="Audition soft Web Audio harmonic chime tuned to Outer R : Inner r : Wall modes">&#9834;</button>
             <button type="button" id="btnFloorMic" class="mini-btn floor-audio-btn" title="Feed live microphone audio into the MiniMeters 3D Spectrogram floor">Mic</button>
             <button type="button" id="btnFloorBwToggle" class="mini-btn floor-bw-btn" title="Read-only BitWave register feed (#bw= share link, .bitwave JSON, hex register, or 2nd-tab BroadcastChannel)">BW Feed</button>
+            <button type="button" id="btnFloorItWaveToggle" class="mini-btn floor-iw-btn" title="ItWave 2D Slice Spectrogram Display &amp; Time-Window Framing on the central z=0 f(x) disc">ItWave</button>
           </div>
         </div>
 
         <!-- Inline Stage 5B Viscoelastic Eikonal Tank Strip (hidden unless Eikonal Tank mode is active) -->
         <div id="floorTankBar" class="floor-tank-bar mono" hidden>
           <span class="floor-tank-badge">EIKONAL 2D</span>
-          <div class="segmented compact-seg" role="group" aria-label="Tank outer boundary">
+          <div class="segmented compact-seg" role="group" aria-label="Tank outer boundary" data-mod-target="tankBoundaryBlend" title="Drop LFO here to morph Tank Osmosis ↔ Wavefold">
             <button type="button" class="seg-btn floor-tank-bnd active" data-tbnd="osmosis" title="Open absorbing sponge rim (Harmonic Osmosis)">Osmosis</button>
             <button type="button" class="seg-btn floor-tank-bnd" data-tbnd="wavefold" title="Reflective Neumann rim + passive C¹ sine wavefolder">Wavefold</button>
           </div>
-          <button type="button" id="btnFloorTankRefract" class="mini-btn floor-tank-ref active" title="Two-medium refractive speed ratio c_in / c_out = α = R/r across cavity ring ρ = η">Refract c<sub>in</sub>=&alpha;&middot;c<sub>out</sub></button>
-          <button type="button" id="btnFloorTankRipple" class="mini-btn floor-tank-pulse" title="Drop a Gaussian ripple into the hollow cavity">Drop Ripple</button>
+          <button type="button" id="btnFloorTankRefract" class="mini-btn floor-tank-ref active" data-mod-target="tankRefractMix" title="Two-medium refractive speed ratio c_in / c_out = α = R/r (drop LFO here for continuous refractive contrast!)">Refract c<sub>in</sub>=&alpha;&middot;c<sub>out</sub></button>
+          <button type="button" id="btnFloorTankRoll" class="mini-btn" data-mod-target="fluidRoll" title="Fluid-Driven Trackball Roll: Eikonal Tank surface slope ∇u rocks the hollow sphere around its fixed epicenter (scaled by hollow-sphere inertia μ_I(η), Floor Depth, Gain &amp; Octave Radiance Φ) while pushing an odd-parity dipole wake back into the Tank! Drop LFO here.">Roll</button>
+          <button type="button" id="btnFloorTankRipple" class="mini-btn floor-tank-pulse" data-mod-target="tankExcite" title="Drop a Gaussian ripple into the hollow cavity (or drop LFO/Tap here for continuous Tank Excite!)">Drop Ripple</button>
           <button type="button" id="btnFloorTankClear" class="mini-btn" title="Quiet the viscoelastic wave tank">Clear</button>
           <span class="floor-tank-stat">A<sub>2D</sub>=<b id="floorTankAreaOut">2.51</b></span>
           <span class="floor-tank-stat">Trans=<b id="floorTankTransOut">0%</b></span>
@@ -1239,6 +1395,48 @@
           <input type="range" id="floorFileSeek" class="floor-file-seek" min="0" max="1" step="0.001" value="0" aria-label="Seek audio track" />
           <span id="floorFileTime" class="floor-file-time">0:00 / 0:00</span>
           <button type="button" id="btnFloorStop" class="mini-btn" title="Stop audio &amp; return to synth spectrum">Stop</button>
+        </div>
+
+        <!-- Inline ItWave 2D Slice Time-Window & Spectrogram Routing Strip -->
+        <div id="floorItWaveBar" class="floor-iw-bar mono" hidden>
+          <span id="floorItWaveProv" class="floor-iw-badge" title="Signal provenance: PCM→STFT / AUDIO STFT = genuine Radix-2 FFT decoded from PCM audio; MODEL = pre-synthesis RGB source plane">PCM&rarr;STFT &#10003;</span>
+          <div class="segmented compact-seg" role="group" aria-label="ItWave source provenance">
+            <button type="button" class="seg-btn floor-iw-src active" data-iwsrc="stft" title="Genuine Additive PCM → 1024-pt Hann Radix-2 STFT round-trip (real Gabor resolution)">STFT</button>
+            <button type="button" class="seg-btn floor-iw-src" data-iwsrc="model" title="Pre-synthesis RGB Model source plane (for honest A/B comparison against STFT)">Model</button>
+          </div>
+          <select id="floorIwProfile" class="mod-mini-sel mono" aria-label="ItWave channel profile" title="ItWave physical channel profile (fMin..fMax &amp; axis)">
+            <option value="physical-archive" selected>Vinyl / WAV</option>
+            <option value="mobile-air">Mobile Air</option>
+            <option value="musical-log">Musical Log</option>
+            <option value="radio-narrow">Radio Narrow</option>
+          </select>
+          <button type="button" id="btnFloorIwOutline" class="mini-btn floor-iw-btn active" title="Canny/Sobel Sparse Outline Conditioning (+10 to +16 dB per-edge SNR through PCM→STFT, Preprint Prop. 2)">Canny</button>
+          <select id="floorIwAxis" class="mod-mini-sel mono" aria-label="ItWave frequency axis" title="Frequency axis mapping on Y">
+            <option value="auto" selected>Axis Auto</option>
+            <option value="linear">Linear</option>
+            <option value="log">Log</option>
+          </select>
+          <label class="floor-iw-slot mono" title="ItWave slot duration T_slot (seconds per video/image frame)">
+            <span>T</span>
+            <input type="number" id="floorIwSlotDur" min="0.05" max="20" step="0.05" value="0.45" aria-label="ItWave slot duration seconds" />
+            <span>s</span>
+          </label>
+          <div class="segmented compact-seg" role="group" aria-label="ItWave frame mode">
+            <button type="button" class="seg-btn floor-iw-fmode active" data-iwfmode="paged" title="Slot-Locked Video Paging [k·T, (k+1)·T]">Paged</button>
+            <button type="button" class="seg-btn floor-iw-fmode" data-iwfmode="rolling" title="Continuous Rolling STFT Window">Roll</button>
+          </div>
+          <div class="segmented compact-seg" role="group" aria-label="ItWave slice palette">
+            <button type="button" class="seg-btn floor-iw-pal active" data-iwpal="demod" title="Demod Neon Green (Sonar Grid / Harmor Phosphor)">Demod</button>
+            <button type="button" class="seg-btn floor-iw-pal" data-iwpal="event" title="Event-Cam Δ (+ON cyan / −OFF orange)">Event &Delta;</button>
+            <button type="button" class="seg-btn floor-iw-pal" data-iwpal="spectrum" title="MiniMeters Cyan/Magenta Spectrum">Spec</button>
+            <button type="button" class="seg-btn floor-iw-pal" data-iwpal="color" title="Model RGB Plasma Color (Model view only; STFT falls back to Demod)">RGB</button>
+          </div>
+          <div class="segmented compact-seg" role="group" aria-label="ItWave slice aspect">
+            <button type="button" class="seg-btn floor-iw-aspect" data-iwaspect="square" title="Inscribed square frame [-R/√2, R/√2]² inside z=0 disc (no corner crop)">Sq</button>
+            <button type="button" class="seg-btn floor-iw-aspect active" data-iwaspect="disc" title="Full collapsed circle z=0 disc fill + coherent quadrature wire">Disc</button>
+          </div>
+          <button type="button" id="btnFloorIwDemo" class="mini-btn floor-iw-demo" title="Play / Mute live synthesized ItWave Plasma-Orb PCM audio to studio monitors (with 64B L2 Slot-0 preamble)">&#9834; Sound</button>
+          <span id="floorItWaveBadge" class="floor-iw-stat mono">Slot 1/16 &middot; &mu;=0.00</span>
         </div>
 
         <!-- Inline Read-Only BitWave Feed Strip (hidden until toggled or live feed arrives) -->
@@ -1286,6 +1484,7 @@
                   <button type="button" class="seg-btn floor-scope-btn active" data-fscope="eq" title="MiniMeters 2D Equalizer / Active Wavetable Slice">EQ / Slice</button>
                   <button type="button" class="seg-btn floor-scope-btn" data-fscope="pcm" title="RX 11-style 2D PCM Needle Groove (auto-shows sample dots at micro Zoom T)">PCM Groove</button>
                   <button type="button" class="seg-btn floor-scope-btn" data-fscope="bitwave" title="BitWave 2D monotone-cubic register view (read-only feed sink)">BitWave</button>
+                  <button type="button" class="seg-btn floor-scope-btn" data-fscope="itwave" title="ItWave 2D Spectrogram &amp; Active Partial Re-Composition View">ItWave 2D</button>
                 </div>
                 <span id="floorPitchBadge" class="mini-tag mono">98.00Hz | G2 + 0 Cents</span>
               </div>

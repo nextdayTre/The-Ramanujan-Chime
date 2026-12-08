@@ -207,6 +207,207 @@
         ]
       },
       note: 'Supergolden_Oscillation: 8^+32 Observer-Locked (Ξ = 1.00×, T = 466ps) Conductive Mesh torus breather. BitWave Reg drives Outer R & Ratio n while the Lock-V Jacobian (η²) feeds Cavity r and Tuner Δ¢ steers Ratio m — sweeping the maximized cavity right onto Supergolden ψ (1 − η³ = η, α ≈ 1.4656) at every apex!'
+    },
+    {
+      name: 'ItWave Slice — 3D Collapse λ ↔ Plasma-Orb Morph μ',
+      group: 'State-Space & Modulated Patches',
+      formulas: {
+        x: 'r*morlet(u*3.2, 6*f, phase, 1)',
+        y: 'r*morletIm(u*3.2, 6*f, phase, 1)',
+        z: 'r*u'
+      },
+      params: { r: 1.15, rIn: 0.45, amp: 1, f: 1.5, n: 3, m: 2, k: 1, K: 6, orderN: 19, a: 0.5, b: 3, phaseDeg: 0, collapseLambda: 1.0, attractKappa: 0.0, itwaveMorph: 1.0 },
+      itwave: {
+        enabled: true,
+        profile: 'physical-archive',
+        axis: 'auto',
+        slotDur: 0.25,
+        frameMode: 'paged',
+        sourceMode: 'stft',
+        outline: true,
+        palette: 'demod',
+        aspect: 'disc',
+        floorWt: false,
+        floorMode: 'spectrogram',
+        floorScopeView: 'itwave',
+        tab: 'scopes'
+      },
+      hints: {
+        sliceGrid: true,
+        cutaway: true,
+        surface: true,
+        wireframe: true,
+        conductiveMesh: false,
+        grid: true,
+        axes: true,
+        radiusVec: false,
+        realTrace: true,
+        magnifier: false,
+        fourBitOrbit: false,
+        resonanceMode: false,
+        seedFormula: true,
+        strobeN: false,
+        twinMode: 'off'
+      },
+      note: 'ItWave Slice Endomorphism (Plasma-Orb): Opens at λ = 1, μ = 1 with the live Cross-Dimensional Harmonic Monad S_d(N) = A_d(cos θ, sin θ) ribbon and Plasma-Orb animation on the z = 0 slice while 1 · Scopes shows the live Fourier sine/cosine synthesis. Drag ItWave Morph μ (1 → 0) for exact quadrature endomorphism cos²(πμ/2) + sin²(πμ/2) = 1 into the collapsed 2D waveform, toggle Twin + Phase φ for continuous Klein V₄ inside the 2D spectrogram, or pull Collapse λ (1 → 0) to lift active partials into 3D!'
+    },
+    {
+      name: 'Seed ↔ Barrel Unfolding — N(d) = 4^d (whatgoinon)',
+      group: 'Rosetta Demos (Two-Way & 4^d)',
+      formulas: {
+        x: 'rIn*(0.62+0.32*cos(TAU*m*t+phase))*cos(TAU*n*t)',
+        y: 'rIn*0.32*sin(TAU*m*t+phase)',
+        z: 'rIn*(0.62+0.32*cos(TAU*m*t+phase))*sin(TAU*n*t)'
+      },
+      params: { r: 2.05, rIn: 0.85, amp: 1, f: 1, n: 3, m: 5, k: 2, K: 6, orderN: 34, a: 0.5, b: 3, phaseDeg: 0, collapseLambda: 0.50, attractKappa: 0.50 },
+      pde: {
+        foldCoupling: -0.35,
+        conductiveModeBlend: 0.25,
+        conductiveViscosity: 0.026,
+        conductiveCoupling: 0.09
+      },
+      hints: {
+        sliceGrid: true,
+        cutaway: false,
+        surface: false,
+        wireframe: false,
+        conductiveMesh: true,
+        grid: true,
+        axes: false,
+        radiusVec: false,
+        realTrace: false,
+        magnifier: false,
+        fourBitOrbit: false,
+        resonanceMode: false,
+        seedFormula: true,
+        strobeN: true,
+        twinMode: 'both'
+      },
+      mod: {
+        clockMode: 'playT',
+        lfos: [
+          { id: 'lfo1', wave: 'sine', ratio: 0.5, clef: 0, phaseOff: 0 },
+          { id: 'lfo2', wave: 'tri',  ratio: 0.5, clef: 0, phaseOff: 0.25 },
+          { id: 'lfo3', wave: 'saw',  ratio: 2,   clef: 0, phaseOff: 0 }
+        ],
+        routes: [
+          { src: 'lfo1', dst: 'collapseLambda', op: 'linear', depth: -1.0, enabled: true },
+          { src: 'lfo1', dst: 'orderN',         op: 'dim4d',  depth:  1.0, enabled: true },
+          { src: 'lfo1', dst: 'attractKappa',   op: 'linear', depth: -0.95, enabled: true },
+          { src: 'lfo2', dst: 'phaseDeg',       op: 'linear', depth:  0.50, enabled: true },
+          { src: 'lfo2', dst: 'foldCoupling',   op: 'linear', depth: -0.55, enabled: true }
+        ]
+      },
+      note: 'Rosetta Demo 1 (Seed ↔ Barrel Unfolding): Couples Collapse dimension d = 3 − 2λ directly to holographic resolution N(d) = 4^d (4¹ spine → 4² hex slice → 4³ = 64 R₆₄ cylindrical barrel) while two-way Nodal Fold χ gently sculpts the Conductive Laplacian Mesh around the blooming lattice.'
+    },
+    {
+      name: 'DNA Supercoil & Nodal Fold — Klein Cos ↔ χ',
+      group: 'Rosetta Demos (Two-Way & 4^d)',
+      formulas: {
+        x: 'r*0.85*cos(TAU*f*t+phase)',
+        y: 'r*0.85*sin(TAU*f*t+phase)',
+        z: 'rIn*sin(TAU*2*f*t)'
+      },
+      params: { r: 1.25, rIn: 0.48, amp: 1, f: 1.5, n: 3, m: 2, k: 1, K: 6, orderN: 19, a: 0.5, b: 3, phaseDeg: 0, collapseLambda: 0.45 },
+      pde: {
+        foldCoupling: 0.0,
+        conductiveModeBlend: 0.15,
+        conductiveViscosity: 0.024,
+        conductiveCoupling: 0.11,
+        kleinMorph: 3.0,
+        kleinCosMorph: 1.5
+      },
+      hints: {
+        sliceGrid: true,
+        cutaway: false,
+        surface: false,
+        wireframe: false,
+        conductiveMesh: true,
+        grid: true,
+        axes: false,
+        radiusVec: false,
+        realTrace: false,
+        magnifier: false,
+        fourBitOrbit: false,
+        resonanceMode: true,
+        seedFormula: true,
+        strobeN: true,
+        twinMode: 'both'
+      },
+      mod: {
+        clockMode: 'playT',
+        lfos: [
+          { id: 'lfo1', wave: 'sine', ratio: 1,   clef: 0, phaseOff: 0 },
+          { id: 'lfo2', wave: 'tri',  ratio: 0.5, clef: 0, phaseOff: 0 },
+          { id: 'lfo3', wave: 'saw',  ratio: 1,   clef: 0, phaseOff: 0 }
+        ],
+        routes: [
+          { src: 'lfo1', dst: 'r',             op: 'linear', depth: 0.30, enabled: true },
+          { src: 'lfo2', dst: 'rIn',           op: 'linear', depth: 0.35, enabled: true },
+          { src: 'lfo3', dst: 'collapseLambda',op: 'linear', depth: 0.80, enabled: true },
+          { src: 'lfo1', dst: 'kleinCosMorph', op: 'cos',    depth: 1.00, enabled: true },
+          { src: 'lfo2', dst: 'foldCoupling',  op: 'linear', depth: 0.85, enabled: true }
+        ]
+      },
+      note: 'Rosetta Demo 2 (DNA Supercoil & Nodal Fold): Breathing hollow cavity + two-clef Klein Cos double-helix threading the pinched Conductive Laplacian Mesh. LFO 2 sweeps bipolar Fold χ across 0 (Subtractive Nodal-Valley Folding ↔ Additive Crest Locking) while the unwarped ghost orbit reveals the exact displacement vector.'
+    },
+    {
+      name: 'Unified PDE Anneal — Mesh ⇄ Eikonal Tank ⇄ Slice',
+      group: 'Rosetta Demos (Two-Way & 4^d)',
+      formulas: {
+        x: 'r*morlet(u*3.2, 6*f, phase, 1)',
+        y: 'r*morletIm(u*3.2, 6*f, phase, 1)',
+        z: 'r*u'
+      },
+      params: { r: 1.18, rIn: 0.48, amp: 1, f: 1.5, n: 3, m: 2, k: 1, K: 6, orderN: 19, a: 0.5, b: 3, phaseDeg: 0 },
+      pde: {
+        foldCoupling: 0.0,
+        conductiveModeBlend: 0.45,
+        conductiveBoundaryBlend: 0.35,
+        conductiveViscosity: 0.028,
+        conductiveCoupling: 0.10,
+        meshExcite: 0.0,
+        floorWt: true,
+        floorMode: 'tank',
+        tankRefractMix: 0.85,
+        tankBoundaryBlend: 0.25,
+        tankExcite: 0.0,
+        archSpec: true,
+        archDiffMorph: 0.0
+      },
+      hints: {
+        sliceGrid: true,
+        cutaway: true,
+        surface: false,
+        wireframe: false,
+        conductiveMesh: true,
+        grid: true,
+        axes: false,
+        radiusVec: false,
+        realTrace: true,
+        magnifier: false,
+        fourBitOrbit: false,
+        resonanceMode: true,
+        seedFormula: true,
+        strobeN: true,
+        twinMode: 'conjugate'
+      },
+      mod: {
+        clockMode: 'playT',
+        lfos: [
+          { id: 'lfo1', wave: 'sine', ratio: 1,   clef: 0, phaseOff: 0 },
+          { id: 'lfo2', wave: 'tri',  ratio: 1,   clef: 0, phaseOff: 0 },
+          { id: 'lfo3', wave: 'sine', ratio: 2,   clef: 0, phaseOff: 0 }
+        ],
+        routes: [
+          { src: 'lfo1',           dst: 'foldCoupling',        op: 'linear', depth: 0.85, enabled: true },
+          { src: 'lfo2',           dst: 'conductiveModeBlend', op: 'linear', depth: 0.90, enabled: true },
+          { src: 'lfo3',           dst: 'meshExcite',          op: 'gate8',  depth: 0.70, enabled: true },
+          { src: 'tap_meshEnergy', dst: 'tankExcite',          op: 'linear', depth: 0.70, enabled: true },
+          { src: 'tap_domModeL',   dst: 'archDiffMorph',       op: 'linear', depth: 1.00, enabled: true }
+        ]
+      },
+      note: 'Rosetta Demo 3 (Unified PDE Anneal — Zero Manual Clicks): Full two-way 3D Conductive Mesh ⇄ 2D Viscoelastic Eikonal Tank ⇄ Archimedes Differential Slice feedback loop. LFOs sweep Fold χ and Wave↔Heat annealing, Gate == 0x8 bows Mesh Excite, Mesh uᵀLu drives 2D Tank ripples, and dominant spherical-harmonic mode ℓ steers Archimedes Null↔Sum interferometry.'
     }
   ];
 

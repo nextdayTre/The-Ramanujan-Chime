@@ -22,12 +22,14 @@
     var rInVal = rInEl ? parseFloat(rInEl.value) : 0;
     var lamEl = $('collapseLambdaSlider');
     var kapEl = $('attractKappaSlider');
+    var muEl = $('itwaveMorphSlider');
     var activeStretchEl = document.querySelector('.route-chip[data-stretch].active');
     return {
       formulas: formulas,
       rInVal: isFinite(rInVal) ? rInVal : 0,
       collapseLambda: lamEl ? (parseFloat(lamEl.value) || 0) : 0,
       attractKappa: kapEl ? (parseFloat(kapEl.value) || 0) : 0,
+      itwaveMorph: muEl ? (parseFloat(muEl.value) || 0) : 0,
       lockVol: !!($('btnLockVol') && $('btnLockVol').classList.contains('active')),
       resonanceOn: !!($('btnResonance') && $('btnResonance').classList.contains('active')),
       strobeOn: !!($('btnStrobeN') && $('btnStrobeN').classList.contains('active')),
@@ -236,6 +238,114 @@
         return ctx.attractKappa > 0.005
           ? { text: 'Attracting κ=' + ctx.attractKappa.toFixed(2), tone: 'active' }
           : { text: 'Pure BitWave spline (κ=0)', tone: 'info' };
+      }
+    },
+    itwaveMorph: {
+      title: 'ItWave Fourier Morph μ (Re-Composition)',
+      accent: 'cyan',
+      desc: 'Progressively re-composes the collapsed 2D sine/cosine carrier (μ=0) into the top K(μ)=P^μ spectrogram partials of the active ItWave audio/video frame (μ=1) on the central z=0 f(x) slice, Quadrature Scope & Oscilloscope. Pull Collapse λ back toward 0 while μ>0 to lift active ridges into 3D!',
+      check: function (ctx) {
+        return ctx.itwaveMorph > 0.005
+          ? { text: 'Morphing into ItWave render (μ=' + ctx.itwaveMorph.toFixed(2) + ')', tone: 'active' }
+          : { text: 'Pure Chime / BitWave carrier (μ=0)', tone: 'info' };
+      }
+    },
+    kleinMorph: {
+      title: 'Klein Four-Group V₄ Continuous Dial',
+      accent: 'gold',
+      desc: 'Continuous symmetry morph across the Klein Four-Group V₄ = {I, −I, C, −C}: 0 = Off (I), 1 = −P Antipodal Null, 2 = P̄ Conjugate, 3 = Full V₄ Both. Between detents, traces breathe smoothly through the origin null (0.5 / 2.5) and Real Trace fold y=0 (1.5). Drop any LFO or Tap here!',
+      check: function () {
+        var el = $('kleinMorphSlider');
+        var v = el ? parseFloat(el.value) : 3;
+        var E = root.Harmony && root.Harmony.engine;
+        var kv = (E && E.kleinV4State) ? E.kleinV4State(v) : null;
+        return kv
+          ? { text: kv.label + ' (k=' + v.toFixed(2) + ' · −P ' + Math.round(kv.antiWeight * 100) + '% · P̄ ' + Math.round(kv.conjWeight * 100) + '%)', tone: kv.mode === 'off' ? 'info' : 'active' }
+          : { text: 'k=' + v.toFixed(2), tone: 'info' };
+      }
+    },
+    kleinCos: {
+      title: 'Klein_State mod Cosine (+¼T Bass Clef Counterpoint)',
+      accent: 'cyan',
+      desc: 'Deterministic quarter-cycle (+¼T / 90°) quadrature transposition of the exact same trajectory & Order N arrangement—like Bass Clef playing the same sheet music as Treble Clef at zero extra compute. Reveals Order N mod 4 intervalic guarantees (4|N exact vertex lock vs. prime/odd interleaving). Drop any LFO here!',
+      check: function () {
+        var el = $('kleinCosSlider');
+        var v = el ? parseFloat(el.value) : 0;
+        var nEl = $('orderN');
+        var N = nEl ? (parseInt(nEl.value, 10) || 19) : 19;
+        var E = root.Harmony && root.Harmony.engine;
+        if (!E || !E.kleinCosineState) return { text: 'k=' + v.toFixed(2), tone: 'info' };
+        var kc = E.kleinCosineState(v, N);
+        return {
+          text: kc.label + ' · N=' + kc.orderN + ' (' + kc.alignmentTag + ', Δ=' + kc.shiftSteps.toFixed(2) + ' steps)',
+          tone: kc.active ? (kc.clefLock ? 'good' : 'active') : 'info'
+        };
+      }
+    },
+    condVisc: {
+      title: 'Mesh Damping γ (PDE Q-Factor)',
+      accent: 'cyan',
+      desc: 'Graph Laplacian wave damping — lower γ rings longer like glass/crystal (high Q); higher γ settles quickly like warm viscous fluid. Drop any ModMatrix source here!',
+      check: function () {
+        var el = $('condViscSlider');
+        var v = el ? parseFloat(el.value) : 0.028;
+        return { text: 'γ = ' + (isFinite(v) ? v.toFixed(3) : '0.028'), tone: 'active' };
+      }
+    },
+    condCoup: {
+      title: 'Inner↔Outer Strut Coupling g',
+      accent: 'gold',
+      desc: 'Radial conductance stiffness (× η²) anchoring the conductive icosphere to the inner cavity Y_l^m field — 0% decouples into a free plasma shell, 18% locks tightly onto cavity harmonics.',
+      check: function () {
+        var el = $('condCoupSlider');
+        var v = el ? parseFloat(el.value) : 0.09;
+        return { text: 'g = ' + Math.round((isFinite(v) ? v : 0.09) * 100) + '%', tone: 'active' };
+      }
+    },
+    foldCoupling: {
+      title: 'Two-Way Fold Coupling χ (Nodal ↔ Crest)',
+      accent: 'cyan',
+      desc: 'Bipolar filament–membrane PDE coupling between the Order-N / Klein / BitWave trajectory and the Conductive Laplacian Mesh. χ < 0 (Subtractive Nodal Fold): strand slides down −∇(½u²) into quiet Chladni valleys while pinching inward; χ = 0: free orbit; χ > 0 (Additive Crest Lock): strand locks onto constructive resonant ridges +∇(½u²). Unwarped orbit stays visible as a faint ghost reference. Drop any LFO here!',
+      check: function () {
+        var el = $('condFoldSlider');
+        var v = el ? parseFloat(el.value) : 0;
+        if (!isFinite(v) || Math.abs(v) < 0.01) return { text: 'χ = 0.00 (Free Orbit)', tone: 'muted' };
+        return { text: (v > 0 ? 'Crest Lock +' : 'Nodal Fold −') + Math.abs(v).toFixed(2), tone: 'active' };
+      }
+    },
+    meshExcite: {
+      title: 'Mesh Excite (Trajectory-Guided Virtual Bow)',
+      accent: 'gold',
+      desc: 'Continuous directional impulse drive replacing manual Shift+Click / Ping: injects wave energy along the live playhead / Order-N vector. When paired with Hold Gate, builds static Dirichlet potential ½uᵀLu before snap-release! Drop any LFO or Gate == 0x8 here.',
+      check: function () {
+        var el = $('condExciteSlider');
+        var v = el ? parseFloat(el.value) : 0;
+        return { text: (isFinite(v) && Math.abs(v) > 0.01) ? ((v > 0 ? '+' : '') + v.toFixed(2)) : '0.00 (Passive)', tone: Math.abs(v) > 0.01 ? 'active' : 'muted' };
+      }
+    },
+    condModeBlend: {
+      title: 'PDE Regime: Wave ↔ Heat Diffusion',
+      accent: 'cyan',
+      desc: 'Continuous convex blend between Hyperbolic Wave propagation (0 = elastic normal modes ∂²u = −c²Lu) and Parabolic Heat Diffusion (1 = gradient-descent annealing ∂u = −κLu). Route an LFO here to excite normal modes then anneal into minimum-energy folds!',
+      check: function () {
+        var el = $('condModeSlider');
+        var v = el ? parseFloat(el.value) : 0;
+        if (!isFinite(v) || v < 0.05) return { text: 'Wave (Hyperbolic)', tone: 'active' };
+        if (v > 0.95) return { text: 'Heat (Annealing)', tone: 'active' };
+        return { text: Math.round(v * 100) + '% Diffusion Blend', tone: 'active' };
+      }
+    },
+    phase4d: {
+      title: 'Unitary 4D Phase Rotation β (ℂ² Polarity Flip)',
+      accent: 'cyan',
+      desc: 'Serum-2 style analytic Hilbert phase rotation in ℂ²: rotates (y, z) against their exact 90° quadrature partners H{y}, H{z} while preserving exact 4D norm. Cyan (+0°) = normal polarity, Gold (±90°) = orthogonal quadrature frame, Magenta (±180°) = smooth inside-out polarity inversion without energy collapse. Updates Monad S_d(θ; β) = A_d(e^{iθ}, e^{iβ}) ∈ ℂ².',
+      check: function () {
+        var el = $('phase4dSlider');
+        var v = el ? parseFloat(el.value) : 0;
+        if (!isFinite(v) || Math.abs(v) < 1) return { text: 'β = 0° (+POLAR)', tone: 'muted' };
+        var c = Math.cos((v * Math.PI) / 180);
+        var tag = c > 0.25 ? '+POLAR' : (c < -0.25 ? '−INVERT' : 'QUAD 90°');
+        return { text: 'β = ' + (v > 0 ? '+' : '') + Math.round(v) + '° · ' + tag, tone: 'active' };
       }
     },
     orderN: {

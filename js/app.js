@@ -43,12 +43,15 @@
     a: 0.5,
     b: 3,
     phaseRad: 0,
+    phase4dDeg: 0,         // Unitary 4D Hilbert Phase Rotation β ∈ [-180°, +180°] (Serum-2 frame inversion)
     frobK: 4,
     frobP: 2,
     frobN: 1,
     curveMode: 'secp',
     secp: null,
     twinMode: 'both',      // 'off' | 'antipodal' | 'conjugate' | 'both'
+    kleinMorph: 3,         // Continuous Klein V4 dial ∈ [0, 3] (0=Off, 1=−P, 2=P̄, 3=V4 Both) — LFO routable!
+    kleinCosMorph: 0,      // Klein_State mod Cosine (+¼T quadrature clef) ∈ [0, 3] — LFO routable!
     bitSource: 'auto',     // 'auto' | 'main' | 'ramanujan'
     activeTab: 'scopes',   // 'scopes' | 'harmonics' | 'frobenius' | 'bits' | 'agent'
     presetIndex: 12,       // current patch preset index (contract §5 preset.index)
@@ -69,14 +72,38 @@
     helicalTurbine: false, // Stage 3 optional rotating Helical Turbine & 1x/2x Pollard-rho lock detector on Auto z(t)
     collapseLambda: 0,     // Stage 5A (§5.6) 3D hollow vessel -> 2D BitWave spline collapse λ ∈ [0, 1]
     attractKappa: 0,       // Stage 5A (§5.6) Resonant Attraction κ ∈ [0, 1] (BitWave <-> Shell carrier)
+    itwaveMorph: 0,        // Goal 2: Fourier Re-Composition Morph μ ∈ [0, 1] (2D Sine/Cosine <-> ItWave Spectrogram)
+    itwaveProfile: 'physical-archive', // Default Vinyl/WAV (200Hz-12kHz linear, max Gabor clarity)
+    itwaveAxis: 'auto',    // 'auto' | 'linear' | 'log'
+    itwaveSlotDur: 0.25,   // Seconds per video/image slot window T_slot (120 BPM 1/2-beat Plasma-Orb default)
+    itwaveFrameMode: 'paged', // 'paged' (slot-locked video) | 'rolling' (live scrolling STFT)
+    itwaveSourceMode: 'stft', // 'stft' (genuine PCM->STFT round-trip) | 'model' (pre-synthesis source)
+    itwaveOutline: true,   // Canny/Sobel sparse outline conditioning (+10 to +16 dB edge SNR, Prop. 2)
+    itwavePalette: 'demod',   // 'demod' (neon green) | 'event' (cyan/orange Δ) | 'spectrum' (MiniMeters) | 'color' (Model RGB)
+    itwaveAspect: 'disc',     // 'disc' (full collapsed circle + quadrature wire lattice) | 'square' (inscribed square)
+    itwaveAutoL2: true,    // Auto-apply CRC16-verified Slot-0 L2 preamble on imported WAV/MP3
     bowCrystallize: false, // Stage 5A (§5.7) live 4-Bit Violin Bow -> BitWave hex crystallizer
     archimedesAuto: true,  // §3.3 Archimedes axial slice auto-sweep vs manual z scrubber
     archimedesZNorm: 0,    // Manual axial slice z / R in [-1, 1]
+    archSpecMode: 'null',  // Differential spectrogram mode on Archimedes slice: 'null' | 'sum' | 'mod'
+    archDiffMorph: null,   // Continuous Archimedes interferometry morph [-1=Null .. 0=Mod .. +1=Sum] (null = discrete mode)
     floorMode: 'wavetable',// §10 'wavetable' (GitWave 3D) | 'spectrogram' (MiniMeters 3D) | 'tank' (Stage 5B Eikonal Tank)
     tankBoundary: 'osmosis',// Stage 5B 'osmosis' | 'wavefold'
+    tankBoundaryBlend: 0.0, // Stage 5B continuous Osmosis (0) <-> Wavefold (1) blend (LFO routable)
     tankRefractive: true,   // Stage 5B c_in / c_out = alpha = R/r refraction across cavity ring
+    tankRefractMix: 1.0,    // Stage 5B continuous refractive contrast [0..1] (LFO routable)
+    tankExcite: 0.0,        // Stage 5B trajectory-guided automated Tank ripple excitation [-1..+1] (LFO routable)
+    fluidRoll: 0.0,         // Stage 5K Fluid-Driven Trackball Roll coupling [0..1] (Eikonal Tank slope <-> Rolling Hollow Sphere)
     conductiveMode: 'wave', // Stage 5C 'wave' | 'diffusion'
+    conductiveModeBlend: 0.0, // Stage 5C continuous Wave (0) <-> Heat Diffusion (1) blend (LFO routable)
     conductiveBoundary: 'osmosis', // Stage 5C 'osmosis' | 'wavefold'
+    conductiveBoundaryBlend: 0.0,  // Stage 5C continuous Osmosis (0) <-> Wavefold (1) blend (LFO routable)
+    conductiveHold: false,  // Stage 5C false = Live PDE ring (even when playhead paused) | true = Hold/Sculpt static tension
+    conductiveHoldGate: 0.0,// Stage 5C continuous Hold Gate [0..1] (>=0.5 holds tension; LFO routable)
+    conductiveViscosity: 0.028, // Stage 5C PDE damping γ ∈ [0.002, 0.16]
+    conductiveCoupling: 0.09,   // Stage 5C Inner↔Outer radial strut conductance g ∈ [0, 0.18]
+    foldCoupling: 0.0,          // Stage 5C-II Bipolar Two-Way Mesh ↔ Trace Folding χ ∈ [-1, +1]
+    meshExcite: 0.0,            // Stage 5C-II Trajectory-guided automated 3D Mesh Excite [-1..+1] (LFO routable)
     floorDepth: 0.68,      // §10 3D floor height/amplitude
     floorSmooth: 0.52,     // §10 smoothing (wavetable) or 3D dispersion spread (spectrogram)
     floorSize: 0.94,       // §10 floor footprint proportion inside outer sphere R
@@ -100,6 +127,7 @@
       axes: true,
       radiusVec: true,
       realTrace: true,
+      archSpec: false,
       autoRotate: true,
       animate: true,
       trace: true,
@@ -108,6 +136,7 @@
       quadrayTetra: true,
       resonanceMode: true,
       floorWt: false,
+      itwaveSlice: false,
       conductiveMesh: false,
       harmorVoid: false,
       seedFormula: false,
@@ -134,6 +163,8 @@
 
   var dirty = 0;
   var lastRendered = -1;
+  var lastEffectiveSig = '';
+  var effectivePoints = [];
   var slots = null;
   var isRestoringSlot = false;
   var copyArmed = false;
@@ -475,8 +506,19 @@
       state.lcsReduce = false;
       state.tunerMode = 'ratio';
       state.helicalTurbine = false;
+      state.phase4dDeg = 0;
       state.collapseLambda = 0;
       state.attractKappa = 0;
+      state.itwaveMorph = 0;
+      state.toggles.itwaveSlice = false;
+      state.itwaveProfile = 'physical-archive';
+      state.itwaveAxis = 'auto';
+      state.itwaveSlotDur = 0.25;
+      state.itwaveFrameMode = 'paged';
+      state.itwaveSourceMode = 'stft';
+      state.itwaveOutline = true;
+      state.itwavePalette = 'demod';
+      state.itwaveAspect = 'disc';
       state.bowCrystallize = false;
       if ($('btnArchHelix')) $('btnArchHelix').classList.remove('active');
       if ($('btnFloorBwBow')) $('btnFloorBwBow').classList.remove('active');
@@ -523,11 +565,24 @@
       state.toggles.floorWt = false;
       state.toggles.conductiveMesh = false;
       state.conductiveMode = 'wave';
+      state.conductiveModeBlend = 0.0;
       state.conductiveBoundary = 'osmosis';
+      state.conductiveBoundaryBlend = 0.0;
+      state.conductiveHold = false;
+      state.conductiveHoldGate = 0.0;
+      state.conductiveViscosity = 0.028;
+      state.conductiveCoupling = 0.09;
+      state.foldCoupling = 0.0;
+      state.meshExcite = 0.0;
       if (Scene3D && typeof Scene3D.resetConductive === 'function') Scene3D.resetConductive();
       state.floorMode = 'wavetable';
       state.tankBoundary = 'osmosis';
+      state.tankBoundaryBlend = 0.0;
       state.tankRefractive = true;
+      state.tankRefractMix = 1.0;
+      state.tankExcite = 0.0;
+      state.fluidRoll = 0.0;
+      state.archDiffMorph = null;
       if (floorTank && typeof floorTank.reset === 'function') floorTank.reset();
       if (FloorView && typeof FloorView.stopAudio === 'function') FloorView.stopAudio();
       if (typeof syncFloorUI === 'function') syncFloorUI();
@@ -588,7 +643,16 @@
     { id: 'ratioM',               out: 'ratioMOut',         key: 'm',              fmt: function (v) { return String(Math.round(v)); } },
     { id: 'ratioK',               out: 'ratioKOut',         key: 'k',              fmt: function (v) { return String(Math.round(v)); } },
     { id: 'collapseLambdaSlider', out: 'collapseLambdaOut', key: 'collapseLambda', fmt: function (v) { return v.toFixed(2); } },
-    { id: 'attractKappaSlider',   out: 'attractKappaOut',   key: 'attractKappa',   fmt: function (v) { return v.toFixed(2); } }
+    { id: 'attractKappaSlider',   out: 'attractKappaOut',   key: 'attractKappa',   fmt: function (v) { return v.toFixed(2); } },
+    { id: 'itwaveMorphSlider',    out: 'itwaveMorphOut',    key: 'itwaveMorph',    fmt: function (v) { return v.toFixed(2); } },
+    { id: 'kleinMorphSlider',     out: 'kleinMorphOut',     key: 'kleinMorph',     fmt: function (v) { return (Engine && Engine.kleinV4State) ? Engine.kleinV4State(v).label : v.toFixed(2); } },
+    { id: 'kleinCosSlider',       out: 'kleinCosOut',       key: 'kleinCosMorph',  fmt: function (v) { return (Engine && Engine.kleinCosineState) ? Engine.kleinCosineState(v, state.orderN, state.n).label : v.toFixed(2); } },
+    { id: 'condViscSlider',       out: 'condViscOut',       key: 'conductiveViscosity', fmt: function (v) { return v.toFixed(3); } },
+    { id: 'condCoupSlider',       out: 'condCoupOut',       key: 'conductiveCoupling',  fmt: function (v) { return Math.round(v * 100) + '%'; } },
+    { id: 'condFoldSlider',       out: 'condFoldOut',       key: 'foldCoupling',        fmt: function (v) { if (Math.abs(v) < 0.01) return '0.00'; return (v > 0 ? 'Crest +' : 'Nodal −') + Math.abs(v).toFixed(2); } },
+    { id: 'condModeSlider',       out: 'condModeOut',       key: 'conductiveModeBlend', fmt: function (v) { return v < 0.25 ? 'Wave' : (v > 0.75 ? 'Heat' : (Math.round(v * 100) + '%H')); } },
+    { id: 'condExciteSlider',     out: 'condExciteOut',     key: 'meshExcite',          fmt: function (v) { return (v >= 0 ? '+' : '') + v.toFixed(2); } },
+    { id: 'phase4dSlider',        out: 'phase4dOut',        key: 'phase4dDeg',          fmt: function (v) { var r = Math.round(v); return (r > 0 ? '+' : '') + r + '\u00B0'; } }
   ];
 
   function updateOrderNBadge() {
@@ -814,6 +878,23 @@
       if (out) out.textContent = d.fmt(v);
       if (d.key === 'K' && $('harmTabKOut')) $('harmTabKOut').textContent = d.fmt(v);
       if (d.key === 'r' || d.key === 'rIn') updateShellReadout(d.key);
+      if (d.key === 'itwaveMorph') {
+        if (v > 0.005 && !state.toggles.sliceGrid) {
+          state.toggles.sliceGrid = true;
+          syncHudToggles();
+        }
+        if (typeof syncFloorUI === 'function') syncFloorUI();
+      }
+      if (d.key === 'kleinMorph') {
+        var kvIn = (Engine && Engine.kleinV4State) ? Engine.kleinV4State(v) : null;
+        if (kvIn) {
+          state.twinMode = kvIn.mode;
+          state.toggles.syzygy = (kvIn.mode !== 'off');
+          document.querySelectorAll('.seg-btn[data-twin]').forEach(function (b) {
+            b.classList.toggle('active', b.getAttribute('data-twin') === kvIn.mode);
+          });
+        }
+      }
       if (d.key === 'orderN') {
         if (!state.toggles.strobeN) {
           state.toggles.strobeN = true;
@@ -827,6 +908,12 @@
       if (d.key === 'n') updateOrderNBadge();
       if (d.key === 'n' || d.key === 'm' || d.key === 'k' || d.key === 'f' || d.key === 'orderN') {
         updateSentinelReadout();
+      }
+      if (d.key === 'conductiveModeBlend') {
+        state.conductiveMode = v >= 0.5 ? 'diffusion' : 'wave';
+        document.querySelectorAll('.cond-mode-btn[data-cmode]').forEach(function (b) {
+          b.classList.toggle('active', b.getAttribute('data-cmode') === state.conductiveMode);
+        });
       }
       if (ModMatrix && typeof ModMatrix.captureBase === 'function') {
         ModMatrix.captureBase(state, d.key);
@@ -1018,6 +1105,32 @@
       bump();
     });
   }
+  if ($('btnArchSpec')) {
+    $('btnArchSpec').addEventListener('click', function () {
+      state.toggles.archSpec = !state.toggles.archSpec;
+      $('btnArchSpec').classList.toggle('active', !!state.toggles.archSpec);
+      if (state.toggles.archSpec && !state.toggles.resonanceMode) {
+        state.toggles.resonanceMode = true;
+        if (typeof syncHudToggles === 'function') syncHudToggles();
+      }
+      bump();
+    });
+  }
+  document.querySelectorAll('.arch-diff-btn[data-archdiff]').forEach(function (btn) {
+    btn.addEventListener('click', function () {
+      state.archSpecMode = btn.getAttribute('data-archdiff') || 'null';
+      state.archDiffMorph = state.archSpecMode === 'sum' ? 1 : (state.archSpecMode === 'mod' ? 0 : -1);
+      if (ModMatrix && typeof ModMatrix.captureBase === 'function') ModMatrix.captureBase(state, 'archDiffMorph');
+      document.querySelectorAll('.arch-diff-btn[data-archdiff]').forEach(function (b) {
+        b.classList.toggle('active', b.getAttribute('data-archdiff') === state.archSpecMode);
+      });
+      if (!state.toggles.archSpec) {
+        state.toggles.archSpec = true;
+        if ($('btnArchSpec')) $('btnArchSpec').classList.add('active');
+      }
+      bump();
+    });
+  });
   if ($('archimedesZSlider')) {
     $('archimedesZSlider').addEventListener('input', function () {
       setArchimedesSliceZ($('archimedesZSlider').value);
@@ -1469,21 +1582,41 @@
     document.querySelectorAll('.cond-bnd-btn[data-cbnd]').forEach(function (b) {
       b.classList.toggle('active', b.getAttribute('data-cbnd') === (state.conductiveBoundary || 'osmosis'));
     });
+    var holdBtn = $('btnCondHold');
+    if (holdBtn) {
+      var holding = !!state.conductiveHold;
+      holdBtn.classList.toggle('is-hold', holding);
+      holdBtn.textContent = holding ? 'Hold' : 'Live';
+    }
     if (typeof syncFloorUI === 'function') syncFloorUI();
   }
 
   document.querySelectorAll('.cond-mode-btn[data-cmode]').forEach(function (btn) {
     btn.addEventListener('click', function () {
       state.conductiveMode = btn.getAttribute('data-cmode') === 'diffusion' ? 'diffusion' : 'wave';
+      state.conductiveModeBlend = state.conductiveMode === 'diffusion' ? 1.0 : 0.0;
+      if ($('condModeSlider')) $('condModeSlider').value = String(state.conductiveModeBlend);
+      if ($('condModeOut')) $('condModeOut').textContent = state.conductiveMode === 'diffusion' ? 'Heat' : 'Wave';
+      if (ModMatrix && typeof ModMatrix.captureBase === 'function') ModMatrix.captureBase(state, 'conductiveModeBlend');
       syncHudToggles();
     });
   });
   document.querySelectorAll('.cond-bnd-btn[data-cbnd]').forEach(function (btn) {
     btn.addEventListener('click', function () {
       state.conductiveBoundary = btn.getAttribute('data-cbnd') === 'wavefold' ? 'wavefold' : 'osmosis';
+      state.conductiveBoundaryBlend = state.conductiveBoundary === 'wavefold' ? 1.0 : 0.0;
+      if (ModMatrix && typeof ModMatrix.captureBase === 'function') ModMatrix.captureBase(state, 'conductiveBoundaryBlend');
       syncHudToggles();
     });
   });
+  if ($('btnCondHold')) {
+    $('btnCondHold').addEventListener('click', function () {
+      state.conductiveHold = !state.conductiveHold;
+      state.conductiveHoldGate = state.conductiveHold ? 1.0 : 0.0;
+      if (ModMatrix && typeof ModMatrix.captureBase === 'function') ModMatrix.captureBase(state, 'conductiveHoldGate');
+      syncHudToggles();
+    });
+  }
   if ($('btnCondPing')) {
     $('btnCondPing').addEventListener('click', function () {
       if (Scene3D && typeof Scene3D.pingConductive === 'function') Scene3D.pingConductive();
@@ -1528,9 +1661,22 @@
     });
   }
 
-  function setTwinMode(mode) {
+  function setTwinMode(mode, keepMorph) {
     state.twinMode = mode;
     state.toggles.syzygy = (mode !== 'off');
+    if (!keepMorph) {
+      var km = (Engine && typeof Engine.kleinMorphFromMode === 'function')
+        ? Engine.kleinMorphFromMode(mode)
+        : (mode === 'off' ? 0 : (mode === 'antipodal' ? 1 : (mode === 'conjugate' ? 2 : 3)));
+      state.kleinMorph = km;
+      var kmEl = $('kleinMorphSlider');
+      if (kmEl) kmEl.value = String(km);
+      var kmOut = $('kleinMorphOut');
+      if (kmOut && Engine && Engine.kleinV4State) kmOut.textContent = Engine.kleinV4State(km).label;
+      if (ModMatrix && typeof ModMatrix.captureBase === 'function') {
+        ModMatrix.captureBase(state, 'kleinMorph');
+      }
+    }
     document.querySelectorAll('.seg-btn[data-twin]').forEach(function (b) {
       b.classList.toggle('active', b.getAttribute('data-twin') === mode);
     });
@@ -1942,10 +2088,13 @@
       b.classList.toggle('active', b.getAttribute('data-tbnd') === (state.tankBoundary || 'osmosis'));
     });
     if ($('btnFloorTankRefract')) $('btnFloorTankRefract').classList.toggle('active', state.tankRefractive !== false);
+    if ($('btnFloorTankRoll')) $('btnFloorTankRoll').classList.toggle('active', (state.fluidRoll || 0) > 0.05);
     if ($('floorSmoothLbl')) $('floorSmoothLbl').textContent = isSpec ? 'Disp' : (isTank ? 'Visc' : 'Smooth');
     if ($('floorModeTag')) $('floorModeTag').textContent = isSpec ? 'MINIMETERS 3D' : (isTank ? 'EIKONAL TANK' : 'WAVETABLE');
     if ($('floorScopeTitle')) {
-      if (state.floorScopeView === 'bitwave') {
+      if (state.floorScopeView === 'itwave') {
+        $('floorScopeTitle').innerHTML = 'ItWave 2D Slice Spectrogram &mdash; Fourier Re-Composition Morph &mu; on z = 0';
+      } else if (state.floorScopeView === 'bitwave') {
         $('floorScopeTitle').innerHTML = 'BitWave 2D Register &mdash; Monotone-Cubic Spline (0x8 Zero-Crossing)';
       } else if (state.floorScopeView === 'pcm') {
         $('floorScopeTitle').innerHTML = 'RX 11-Style 2D PCM Needle Groove &mdash; Constant Cavity &amp; Zoom T';
@@ -1958,6 +2107,27 @@
       }
     }
     syncBitWaveUI();
+    var iwOn = !!(state.toggles.itwaveSlice || (state.itwaveMorph || 0) > 1e-4 || state.floorScopeView === 'itwave');
+    if ($('btnFloorItWaveToggle')) $('btnFloorItWaveToggle').classList.toggle('active', iwOn);
+    if ($('floorItWaveBar')) $('floorItWaveBar').hidden = !iwOn;
+    if ($('floorIwProfile')) $('floorIwProfile').value = state.itwaveProfile || 'physical-archive';
+    if ($('btnFloorIwOutline')) $('btnFloorIwOutline').classList.toggle('active', state.itwaveOutline !== false);
+    if ($('floorIwAxis')) $('floorIwAxis').value = state.itwaveAxis || 'auto';
+    if ($('floorIwSlotDur') && document.activeElement !== $('floorIwSlotDur')) {
+      $('floorIwSlotDur').value = String(Number(state.itwaveSlotDur || 0.45).toFixed(2));
+    }
+    document.querySelectorAll('.floor-iw-src[data-iwsrc]').forEach(function (b) {
+      b.classList.toggle('active', b.getAttribute('data-iwsrc') === (state.itwaveSourceMode || 'stft'));
+    });
+    document.querySelectorAll('.floor-iw-fmode[data-iwfmode]').forEach(function (b) {
+      b.classList.toggle('active', b.getAttribute('data-iwfmode') === (state.itwaveFrameMode || 'paged'));
+    });
+    document.querySelectorAll('.floor-iw-pal[data-iwpal]').forEach(function (b) {
+      b.classList.toggle('active', b.getAttribute('data-iwpal') === (state.itwavePalette || 'demod'));
+    });
+    document.querySelectorAll('.floor-iw-aspect[data-iwaspect]').forEach(function (b) {
+      b.classList.toggle('active', b.getAttribute('data-iwaspect') === (state.itwaveAspect || 'square'));
+    });
     if ($('floorDepthSlider')) $('floorDepthSlider').value = String(state.floorDepth);
     if ($('floorDepthOut')) $('floorDepthOut').textContent = Math.round(state.floorDepth * 100) + '%';
     if ($('floorSmoothSlider')) $('floorSmoothSlider').value = String(state.floorSmooth);
@@ -2107,12 +2277,23 @@
   document.querySelectorAll('.floor-tank-bnd[data-tbnd]').forEach(function (btn) {
     btn.addEventListener('click', function () {
       state.tankBoundary = btn.getAttribute('data-tbnd') === 'wavefold' ? 'wavefold' : 'osmosis';
+      state.tankBoundaryBlend = state.tankBoundary === 'wavefold' ? 1.0 : 0.0;
+      if (ModMatrix && typeof ModMatrix.captureBase === 'function') ModMatrix.captureBase(state, 'tankBoundaryBlend');
       syncFloorUI();
     });
   });
   if ($('btnFloorTankRefract')) {
     $('btnFloorTankRefract').addEventListener('click', function () {
       state.tankRefractive = !state.tankRefractive;
+      state.tankRefractMix = state.tankRefractive ? 1.0 : 0.0;
+      if (ModMatrix && typeof ModMatrix.captureBase === 'function') ModMatrix.captureBase(state, 'tankRefractMix');
+      syncFloorUI();
+    });
+  }
+  if ($('btnFloorTankRoll')) {
+    $('btnFloorTankRoll').addEventListener('click', function () {
+      state.fluidRoll = (state.fluidRoll || 0) > 0.05 ? 0.0 : 0.75;
+      if (ModMatrix && typeof ModMatrix.captureBase === 'function') ModMatrix.captureBase(state, 'fluidRoll');
       syncFloorUI();
     });
   }
@@ -2130,12 +2311,14 @@
   if ($('floorDepthSlider')) {
     $('floorDepthSlider').addEventListener('input', function () {
       state.floorDepth = Engine.clamp(parseFloat($('floorDepthSlider').value) || 0.68, 0.15, 1.25);
+      if (ModMatrix && typeof ModMatrix.captureBase === 'function') ModMatrix.captureBase(state, 'floorDepth');
       syncFloorUI();
     });
   }
   if ($('floorSmoothSlider')) {
     $('floorSmoothSlider').addEventListener('input', function () {
       state.floorSmooth = Engine.clamp(parseFloat($('floorSmoothSlider').value) || 0.52, 0, 1);
+      if (ModMatrix && typeof ModMatrix.captureBase === 'function') ModMatrix.captureBase(state, 'floorSmooth');
       syncFloorUI();
     });
   }
@@ -2180,6 +2363,20 @@
       });
     });
   }
+  function applyDetectedItWaveL2(l2) {
+    if (!l2 || !l2.ok || !l2.fields) return;
+    if (l2.profile) state.itwaveProfile = l2.profile;
+    state.itwaveAxis = l2.fields.linearAxis ? 'linear' : 'log';
+    if (l2.fields.slotDurS > 0.02) state.itwaveSlotDur = Engine.clamp(l2.fields.slotDurS, 0.05, 20);
+    state.itwaveFrameMode = 'paged';
+    state.toggles.itwaveSlice = true;
+    state.toggles.sliceGrid = true;
+    if ((state.itwaveMorph || 0) < 0.1) state.itwaveMorph = 1.0;
+    syncParamUI();
+    syncFloorUI();
+    syncHudToggles();
+    bump();
+  }
   function handleFloorAudioFile(file) {
     if (!file || !FloorView) return;
     prepareFloorForAudio();
@@ -2190,8 +2387,120 @@
       onLoaded: function (info) {
         if (info && info.bpm) state.floorBpm = info.bpm;
         snapFloorZoomToBeats();
+        if (info && info.l2 && info.l2.ok && state.itwaveAutoL2 !== false) {
+          applyDetectedItWaveL2(info.l2);
+        }
       }
     });
+  }
+  // ItWave 2D Slice toolbar bindings
+  if ($('btnFloorItWaveToggle')) {
+    $('btnFloorItWaveToggle').addEventListener('click', function () {
+      var next = !state.toggles.itwaveSlice;
+      state.toggles.itwaveSlice = next;
+      if (next) {
+        state.toggles.sliceGrid = true;
+        if ((state.itwaveMorph || 0) < 0.01) state.itwaveMorph = 1.0;
+        state.floorScopeView = 'itwave';
+      } else {
+        state.itwaveMorph = 0;
+        if (state.floorScopeView === 'itwave') state.floorScopeView = 'eq';
+      }
+      syncParamUI();
+      syncFloorUI();
+      syncHudToggles();
+      bump();
+    });
+  }
+  if ($('floorIwProfile')) {
+    $('floorIwProfile').addEventListener('change', function () {
+      state.itwaveProfile = $('floorIwProfile').value || 'physical-archive';
+      bump();
+    });
+  }
+  if ($('btnFloorIwOutline')) {
+    $('btnFloorIwOutline').addEventListener('click', function () {
+      state.itwaveOutline = !(state.itwaveOutline !== false);
+      syncFloorUI();
+      bump();
+    });
+  }
+  if ($('floorIwAxis')) {
+    $('floorIwAxis').addEventListener('change', function () {
+      state.itwaveAxis = $('floorIwAxis').value || 'auto';
+      bump();
+    });
+  }
+  if ($('floorIwSlotDur')) {
+    $('floorIwSlotDur').addEventListener('change', function () {
+      var v = parseFloat($('floorIwSlotDur').value);
+      if (isFinite(v)) state.itwaveSlotDur = Engine.clamp(v, 0.05, 20);
+      syncFloorUI();
+      bump();
+    });
+  }
+  document.querySelectorAll('.floor-iw-src[data-iwsrc]').forEach(function (btn) {
+    btn.addEventListener('click', function () {
+      var nextSrc = btn.getAttribute('data-iwsrc') || 'stft';
+      state.itwaveSourceMode = nextSrc;
+      if (nextSrc === 'model' && state.itwavePalette === 'demod') state.itwavePalette = 'color';
+      else if (nextSrc === 'stft' && state.itwavePalette === 'color') state.itwavePalette = 'demod';
+      syncFloorUI();
+      bump();
+    });
+  });
+  document.querySelectorAll('.floor-iw-fmode[data-iwfmode]').forEach(function (btn) {
+    btn.addEventListener('click', function () {
+      state.itwaveFrameMode = btn.getAttribute('data-iwfmode') || 'paged';
+      syncFloorUI();
+      bump();
+    });
+  });
+  document.querySelectorAll('.floor-iw-pal[data-iwpal]').forEach(function (btn) {
+    btn.addEventListener('click', function () {
+      state.itwavePalette = btn.getAttribute('data-iwpal') || 'demod';
+      syncFloorUI();
+      bump();
+    });
+  });
+  document.querySelectorAll('.floor-iw-aspect[data-iwaspect]').forEach(function (btn) {
+    btn.addEventListener('click', function () {
+      state.itwaveAspect = btn.getAttribute('data-iwaspect') || 'square';
+      syncFloorUI();
+      bump();
+    });
+  });
+  function handleItWaveAudioToggle() {
+    if (!FloorView || typeof FloorView.toggleItWaveAudio !== 'function') return;
+    // Only auto-engage the ItWave slice on an initial cold start (no audio loaded yet);
+    // once audio is running, Sound/Mute is pure volume and NEVER clobbers 3D unwind (collapseLambda) or itwaveMorph!
+    var hasLoadedAudio = !!(FloorView.hasFile && FloorView.hasFile() && FloorView.getAudioMode && FloorView.getAudioMode() === 'file');
+    if (!hasLoadedAudio) {
+      state.toggles.itwaveSlice = true;
+      state.toggles.sliceGrid = true;
+      if ((state.itwaveMorph || 0) < 0.05) state.itwaveMorph = 1.0;
+    }
+    FloorView.toggleItWaveAudio(state, {
+      onLoaded: function () {
+        syncParamUI();
+        syncFloorUI();
+        syncHudToggles();
+        bump();
+      }
+    });
+    syncParamUI();
+    syncFloorUI();
+    syncHudToggles();
+    bump();
+  }
+  if ($('btnFloorIwDemo')) {
+    $('btnFloorIwDemo').addEventListener('click', handleItWaveAudioToggle);
+  }
+  if ($('btnItWaveAudio')) {
+    $('btnItWaveAudio').addEventListener('click', handleItWaveAudioToggle);
+  }
+  if ($('btnDockMute')) {
+    $('btnDockMute').addEventListener('click', handleItWaveAudioToggle);
   }
   var bwAutoSync = false;
   var bwLastClip = '';
@@ -2769,12 +3078,35 @@
       helicalTurbine: !!state.helicalTurbine,
       collapseLambda: baseOrState('collapseLambda') || 0,
       attractKappa: baseOrState('attractKappa') || 0,
+      itwaveMorph: baseOrState('itwaveMorph') || 0,
+      itwaveProfile: state.itwaveProfile || 'mobile-air',
+      itwaveAxis: state.itwaveAxis || 'auto',
+      itwaveSlotDur: state.itwaveSlotDur || 0.45,
+      itwaveFrameMode: state.itwaveFrameMode || 'paged',
+      itwaveSourceMode: state.itwaveSourceMode || 'stft',
+      itwaveOutline: state.itwaveOutline !== false,
+      itwavePalette: state.itwavePalette || 'demod',
+      itwaveAspect: state.itwaveAspect || 'square',
       bowCrystallize: !!state.bowCrystallize,
       floorMode: state.floorMode || 'wavetable',
       tankBoundary: state.tankBoundary || 'osmosis',
+      tankBoundaryBlend: baseOrState('tankBoundaryBlend') != null ? baseOrState('tankBoundaryBlend') : 0.0,
       tankRefractive: state.tankRefractive !== false,
+      tankRefractMix: baseOrState('tankRefractMix') != null ? baseOrState('tankRefractMix') : 1.0,
+      tankExcite: baseOrState('tankExcite') != null ? baseOrState('tankExcite') : 0.0,
+      fluidRoll: baseOrState('fluidRoll') != null ? baseOrState('fluidRoll') : 0.0,
       conductiveMode: state.conductiveMode || 'wave',
+      conductiveModeBlend: baseOrState('conductiveModeBlend') != null ? baseOrState('conductiveModeBlend') : 0.0,
       conductiveBoundary: state.conductiveBoundary || 'osmosis',
+      conductiveBoundaryBlend: baseOrState('conductiveBoundaryBlend') != null ? baseOrState('conductiveBoundaryBlend') : 0.0,
+      conductiveHold: !!state.conductiveHold,
+      conductiveHoldGate: baseOrState('conductiveHoldGate') != null ? baseOrState('conductiveHoldGate') : 0.0,
+      conductiveViscosity: baseOrState('conductiveViscosity') != null ? baseOrState('conductiveViscosity') : 0.028,
+      conductiveCoupling: baseOrState('conductiveCoupling') != null ? baseOrState('conductiveCoupling') : 0.09,
+      foldCoupling: baseOrState('foldCoupling') != null ? baseOrState('foldCoupling') : 0.0,
+      meshExcite: baseOrState('meshExcite') != null ? baseOrState('meshExcite') : 0.0,
+      phase4dDeg: baseOrState('phase4dDeg') != null ? baseOrState('phase4dDeg') : 0.0,
+      archDiffMorph: state.archDiffMorph != null ? state.archDiffMorph : null,
       archimedesAuto: state.archimedesAuto !== false,
       archimedesZNorm: state.archimedesZNorm || 0,
       toggles: togglesCopy,
@@ -2839,13 +3171,52 @@
         ? Engine.clamp(patch.collapseLambda, 0, 1) : 0;
       state.attractKappa = (typeof patch.attractKappa === 'number' && isFinite(patch.attractKappa))
         ? Engine.clamp(patch.attractKappa, 0, 1) : 0;
+      state.itwaveMorph = (typeof patch.itwaveMorph === 'number' && isFinite(patch.itwaveMorph))
+        ? Engine.clamp(patch.itwaveMorph, 0, 1) : 0;
+      if (patch.itwaveProfile) state.itwaveProfile = patch.itwaveProfile;
+      if (patch.itwaveAxis) state.itwaveAxis = patch.itwaveAxis;
+      if (typeof patch.itwaveSlotDur === 'number' && isFinite(patch.itwaveSlotDur)) {
+        state.itwaveSlotDur = Engine.clamp(patch.itwaveSlotDur, 0.05, 20);
+      }
+      if (patch.itwaveFrameMode) state.itwaveFrameMode = patch.itwaveFrameMode;
+      if (patch.itwaveSourceMode) state.itwaveSourceMode = patch.itwaveSourceMode;
+      if (patch.itwaveOutline != null) state.itwaveOutline = !!patch.itwaveOutline;
+      if (patch.itwavePalette) state.itwavePalette = patch.itwavePalette;
+      if (patch.itwaveAspect) state.itwaveAspect = patch.itwaveAspect;
       state.bowCrystallize = !!patch.bowCrystallize;
       if ($('btnFloorBwBow')) $('btnFloorBwBow').classList.toggle('active', !!state.bowCrystallize);
       state.floorMode = (patch.floorMode === 'spectrogram' || patch.floorMode === 'tank') ? patch.floorMode : 'wavetable';
       state.tankBoundary = (patch.tankBoundary === 'wavefold') ? 'wavefold' : 'osmosis';
+      state.tankBoundaryBlend = (typeof patch.tankBoundaryBlend === 'number' && isFinite(patch.tankBoundaryBlend))
+        ? Engine.clamp(patch.tankBoundaryBlend, 0, 1) : (state.tankBoundary === 'wavefold' ? 1.0 : 0.0);
       state.tankRefractive = patch.tankRefractive !== false;
+      state.tankRefractMix = (typeof patch.tankRefractMix === 'number' && isFinite(patch.tankRefractMix))
+        ? Engine.clamp(patch.tankRefractMix, 0, 1) : (state.tankRefractive ? 1.0 : 0.0);
+      state.tankExcite = (typeof patch.tankExcite === 'number' && isFinite(patch.tankExcite))
+        ? Engine.clamp(patch.tankExcite, -1, 1) : 0.0;
+      state.fluidRoll = (typeof patch.fluidRoll === 'number' && isFinite(patch.fluidRoll))
+        ? Engine.clamp(patch.fluidRoll, 0, 1) : 0.0;
       state.conductiveMode = (patch.conductiveMode === 'diffusion') ? 'diffusion' : 'wave';
+      state.conductiveModeBlend = (typeof patch.conductiveModeBlend === 'number' && isFinite(patch.conductiveModeBlend))
+        ? Engine.clamp(patch.conductiveModeBlend, 0, 1) : (state.conductiveMode === 'diffusion' ? 1.0 : 0.0);
       state.conductiveBoundary = (patch.conductiveBoundary === 'wavefold') ? 'wavefold' : 'osmosis';
+      state.conductiveBoundaryBlend = (typeof patch.conductiveBoundaryBlend === 'number' && isFinite(patch.conductiveBoundaryBlend))
+        ? Engine.clamp(patch.conductiveBoundaryBlend, 0, 1) : (state.conductiveBoundary === 'wavefold' ? 1.0 : 0.0);
+      state.conductiveHold = !!patch.conductiveHold;
+      state.conductiveHoldGate = (typeof patch.conductiveHoldGate === 'number' && isFinite(patch.conductiveHoldGate))
+        ? Engine.clamp(patch.conductiveHoldGate, 0, 1) : (state.conductiveHold ? 1.0 : 0.0);
+      state.conductiveViscosity = (typeof patch.conductiveViscosity === 'number' && isFinite(patch.conductiveViscosity))
+        ? Engine.clamp(patch.conductiveViscosity, 0.002, 0.16) : 0.028;
+      state.conductiveCoupling = (typeof patch.conductiveCoupling === 'number' && isFinite(patch.conductiveCoupling))
+        ? Engine.clamp(patch.conductiveCoupling, 0, 0.18) : 0.09;
+      state.foldCoupling = (typeof patch.foldCoupling === 'number' && isFinite(patch.foldCoupling))
+        ? Engine.clamp(patch.foldCoupling, -1, 1) : 0.0;
+      state.meshExcite = (typeof patch.meshExcite === 'number' && isFinite(patch.meshExcite))
+        ? Engine.clamp(patch.meshExcite, -1, 1) : 0.0;
+      state.phase4dDeg = (typeof patch.phase4dDeg === 'number' && isFinite(patch.phase4dDeg))
+        ? Engine.clamp(patch.phase4dDeg, -180, 180) : 0.0;
+      state.archDiffMorph = (typeof patch.archDiffMorph === 'number' && isFinite(patch.archDiffMorph))
+        ? Engine.clamp(patch.archDiffMorph, -1, 1) : null;
       if (state.floorMode === 'tank') ensureFloorTank();
       if (typeof syncFloorUI === 'function') syncFloorUI();
       state.archimedesAuto = patch.archimedesAuto !== false;
@@ -2999,6 +3370,104 @@
       state.floorTimeOct = 0;
       state.floorZoomLog = 0.7295;
       state.xiLock = false;
+      if (typeof syncFloorUI === 'function') syncFloorUI();
+    }
+
+    if (p.itwave) {
+      state.toggles.itwaveSlice = p.itwave.enabled !== false;
+      if (p.itwave.profile) state.itwaveProfile = p.itwave.profile;
+      if (p.itwave.axis) state.itwaveAxis = p.itwave.axis;
+      if (p.itwave.slotDur != null) state.itwaveSlotDur = Engine.clamp(Number(p.itwave.slotDur), 0.05, 20);
+      if (p.itwave.frameMode) state.itwaveFrameMode = p.itwave.frameMode;
+      if (p.itwave.sourceMode) state.itwaveSourceMode = p.itwave.sourceMode;
+      if (p.itwave.outline != null) state.itwaveOutline = !!p.itwave.outline;
+      if (p.itwave.palette) state.itwavePalette = p.itwave.palette;
+      if (p.itwave.aspect) state.itwaveAspect = p.itwave.aspect;
+      if (p.itwave.floorWt != null) state.toggles.floorWt = !!p.itwave.floorWt;
+      if (p.itwave.floorMode) state.floorMode = p.itwave.floorMode;
+      if (p.itwave.floorScopeView) state.floorScopeView = p.itwave.floorScopeView;
+      state._presetInjectedItWave = true;
+      if (typeof syncFloorUI === 'function') syncFloorUI();
+      if (p.itwave.tab && typeof setActiveTab === 'function') setActiveTab(p.itwave.tab);
+    } else if (state._presetInjectedItWave) {
+      state.phase4dDeg = 0;
+      state.collapseLambda = 0;
+      state.attractKappa = 0;
+      state.itwaveMorph = 0;
+      state.toggles.itwaveSlice = false;
+      state.toggles.floorWt = false;
+      state.floorMode = 'wavetable';
+      if (state.floorScopeView === 'itwave') state.floorScopeView = 'eq';
+      state._presetInjectedItWave = false;
+      if (typeof syncFloorUI === 'function') syncFloorUI();
+    }
+
+    if (p.pde) {
+      var pde = p.pde;
+      if (pde.foldCoupling != null) state.foldCoupling = Engine.clamp(Number(pde.foldCoupling), -1, 1);
+      if (pde.conductiveModeBlend != null) {
+        state.conductiveModeBlend = Engine.clamp(Number(pde.conductiveModeBlend), 0, 1);
+        state.conductiveMode = state.conductiveModeBlend >= 0.5 ? 'diffusion' : 'wave';
+      }
+      if (pde.conductiveBoundaryBlend != null) {
+        state.conductiveBoundaryBlend = Engine.clamp(Number(pde.conductiveBoundaryBlend), 0, 1);
+        state.conductiveBoundary = state.conductiveBoundaryBlend >= 0.5 ? 'wavefold' : 'osmosis';
+      }
+      if (pde.conductiveHoldGate != null) {
+        state.conductiveHoldGate = Engine.clamp(Number(pde.conductiveHoldGate), 0, 1);
+        state.conductiveHold = state.conductiveHoldGate >= 0.5;
+      }
+      if (pde.conductiveViscosity != null) state.conductiveViscosity = Engine.clamp(Number(pde.conductiveViscosity), 0.002, 0.16);
+      if (pde.conductiveCoupling != null) state.conductiveCoupling = Engine.clamp(Number(pde.conductiveCoupling), 0, 0.18);
+      if (pde.meshExcite != null) state.meshExcite = Engine.clamp(Number(pde.meshExcite), -1, 1);
+      if (pde.kleinMorph != null) state.kleinMorph = Engine.clamp(Number(pde.kleinMorph), 0, 3);
+      if (pde.kleinCosMorph != null) state.kleinCosMorph = Engine.clamp(Number(pde.kleinCosMorph), 0, 3);
+      if (pde.floorWt != null) state.toggles.floorWt = !!pde.floorWt;
+      if (pde.floorMode) {
+        state.floorMode = pde.floorMode;
+        if (state.floorMode === 'tank') ensureFloorTank();
+      }
+      if (pde.tankBoundaryBlend != null) {
+        state.tankBoundaryBlend = Engine.clamp(Number(pde.tankBoundaryBlend), 0, 1);
+        state.tankBoundary = state.tankBoundaryBlend >= 0.5 ? 'wavefold' : 'osmosis';
+      }
+      if (pde.tankRefractMix != null) {
+        state.tankRefractMix = Engine.clamp(Number(pde.tankRefractMix), 0, 1);
+        state.tankRefractive = state.tankRefractMix >= 0.5;
+      }
+      if (pde.tankExcite != null) state.tankExcite = Engine.clamp(Number(pde.tankExcite), -1, 1);
+      if (pde.fluidRoll != null) state.fluidRoll = Engine.clamp(Number(pde.fluidRoll), 0, 1);
+      if (pde.archSpec != null) state.toggles.archSpec = !!pde.archSpec;
+      if (pde.archDiffMorph != null) {
+        state.archDiffMorph = Engine.clamp(Number(pde.archDiffMorph), -1, 1);
+        state.archSpecMode = state.archDiffMorph < -0.33 ? 'null' : (state.archDiffMorph > 0.33 ? 'sum' : 'mod');
+      }
+      state._presetInjectedPde = true;
+      if (typeof syncFloorUI === 'function') syncFloorUI();
+    } else if (state._presetInjectedPde) {
+      state.foldCoupling = 0;
+      state.conductiveModeBlend = 0;
+      state.conductiveMode = 'wave';
+      state.conductiveBoundaryBlend = 0;
+      state.conductiveBoundary = 'osmosis';
+      state.conductiveHoldGate = 0;
+      state.conductiveHold = false;
+      state.meshExcite = 0;
+      state.tankBoundaryBlend = 0;
+      state.tankBoundary = 'osmosis';
+      state.tankRefractMix = 1;
+      state.tankRefractive = true;
+      state.tankExcite = 0;
+      state.fluidRoll = 0;
+      state.archDiffMorph = null;
+      state.toggles.archSpec = false;
+      state.toggles.floorWt = false;
+      state.floorMode = 'wavetable';
+      state.phase4dDeg = 0;
+      state.collapseLambda = 0;
+      state.attractKappa = 0;
+      state.kleinCosMorph = 0;
+      state._presetInjectedPde = false;
       if (typeof syncFloorUI === 'function') syncFloorUI();
     }
 
@@ -3787,6 +4256,15 @@
     if ($('resSliceZOut')) {
       $('resSliceZOut').textContent = 'z=' + (res.slice.z >= 0 ? '+' : '') + res.slice.z.toFixed(2);
     }
+    if ($('resDiffOut')) {
+      var asLive = state._lastArchSpec;
+      if (asLive && state.toggles && state.toggles.archSpec) {
+        var dbStr = !isFinite(asLive.nullDb) ? '−∞dB' : ((asLive.nullDb >= 0 ? '+' : '') + asLive.nullDb.toFixed(1) + 'dB');
+        $('resDiffOut').textContent = 'α=' + asLive.alpha.toFixed(2) + ' ' + dbStr;
+      } else {
+        $('resDiffOut').textContent = 'α=off';
+      }
+    }
     if (state.archimedesAuto !== false && $('archimedesZSlider')) {
       $('archimedesZSlider').value = res.slice.zNorm.toFixed(2);
     }
@@ -4414,7 +4892,87 @@
       lastRendered = dirty;
     }
 
-    var ph = Engine.playhead(state, state.points, state.playT);
+    // Unified Dual-Quadrature Collapse Projection (single source of truth across 3D, Strobe, Playhead, 1 · Scopes & Bit Lab)
+    var lamNow = (typeof state.collapseLambda === 'number') ? Math.max(0, Math.min(1, state.collapseLambda)) : 0;
+    var kapNow = (typeof state.attractKappa === 'number') ? Math.max(0, Math.min(1, state.attractKappa)) : 0;
+    var activeBwHex = '8ADEFEDA85210125';
+    if ((lamNow > 1e-4 || kapNow > 1e-4) && BitWaveFeed && typeof BitWaveFeed.getFeed === 'function') {
+      var bwFdNow = BitWaveFeed.getFeed();
+      if (bwFdNow && bwFdNow.active && bwFdNow.activeHex) activeBwHex = bwFdNow.activeHex;
+    }
+    var effSig = (lamNow > 1e-4 || kapNow > 1e-4)
+      ? (lastRendered + '|' + lamNow.toFixed(3) + '|' + kapNow.toFixed(3) + '|' + activeBwHex)
+      : ('0|' + lastRendered);
+    if (effSig !== lastEffectiveSig) {
+      lastEffectiveSig = effSig;
+      if ((lamNow > 1e-4 || kapNow > 1e-4) && typeof Engine.effectiveCurveState === 'function') {
+        var effState = Engine.effectiveCurveState(state, state.points, { hex: activeBwHex, bins: 256 });
+        effectivePoints = effState.points;
+        state._lastCollapseProfile = effState.profile;
+      } else {
+        effectivePoints = state.points;
+        state._lastCollapseProfile = null;
+      }
+    }
+    var activePts = (effectivePoints && effectivePoints.length) ? effectivePoints : state.points;
+
+    // Goal 1 & 2: ItWave 2D Slice Spectrogram + Fourier Re-Composition Morph μ ∈ [0, 1]
+    var muNow = (typeof state.itwaveMorph === 'number') ? Math.max(0, Math.min(1, state.itwaveMorph)) : 0;
+    var iwAudioLoaded = !!(FloorView && typeof FloorView.getAudioMode === 'function' && FloorView.getAudioMode() === 'file');
+    var iwSliceNeed = !!(muNow > 1e-4 || state.toggles.itwaveSlice || iwAudioLoaded || (state.activeTab === 'floorwt' && state.floorScopeView === 'itwave'));
+    var itwaveFrame = (iwSliceNeed && FloorView && typeof FloorView.getItWaveSliceFrame === 'function')
+      ? FloorView.getItWaveSliceFrame(state)
+      : null;
+    state._lastItWaveFrame = itwaveFrame;
+
+    var itwaveMorphInfo = null;
+    if (muNow > 1e-4 && itwaveFrame && typeof Engine.itwaveMorphCurve === 'function') {
+      itwaveMorphInfo = Engine.itwaveMorphCurve(state, activePts, itwaveFrame, { bins: 256 });
+      if (itwaveMorphInfo && itwaveMorphInfo.active && itwaveMorphInfo.points && itwaveMorphInfo.points.length) {
+        activePts = itwaveMorphInfo.points;
+      }
+    }
+    state._lastItWaveMorph = itwaveMorphInfo;
+
+    // Unitary 4D Phase Rotation β ∈ [-180°, +180°] (exact analytic Hilbert rotation in ℂ², norm-preserving)
+    var beta4dNow = (typeof state.phase4dDeg === 'number' && isFinite(state.phase4dDeg)) ? state.phase4dDeg : 0;
+    var rot4dInfo = (Math.abs(beta4dNow) > 0.05 && typeof Engine.rotatePhase4D === 'function')
+      ? Engine.rotatePhase4D(activePts, beta4dNow)
+      : null;
+    if (rot4dInfo && rot4dInfo.active && rot4dInfo.points && rot4dInfo.points.length) {
+      activePts = rot4dInfo.points;
+    }
+    state._lastPhase4D = rot4dInfo;
+
+    var curveDirtyKey = lastRendered;
+    if (itwaveMorphInfo && itwaveMorphInfo.active && itwaveFrame) {
+      var iwTick = (itwaveFrame.frameMode === 'rolling')
+        ? Math.round(now / 33)
+        : (lamNow < 0.99 ? Math.round((itwaveFrame.scanFrac || 0) * 60) : 0);
+      curveDirtyKey = lastRendered + ':iw:' + muNow.toFixed(3) + ':' + lamNow.toFixed(3) + ':' +
+        itwaveFrame.slotIndex + ':' + itwaveMorphInfo.activePartials + ':' + iwTick;
+    }
+    if (rot4dInfo && rot4dInfo.active) {
+      curveDirtyKey = curveDirtyKey + ':p4d:' + rot4dInfo.betaDeg.toFixed(1);
+    }
+
+    var iwProv = $('floorItWaveProv');
+    if (iwProv && itwaveFrame) {
+      var isModel = itwaveFrame.provenance === 'model';
+      iwProv.textContent = itwaveFrame.provenanceLabel || (isModel ? 'MODEL (Pre-STFT)' : 'AUDIO STFT ✓');
+      iwProv.classList.toggle('is-model', isModel);
+    }
+    var iwBadge = $('floorItWaveBadge');
+    if (iwBadge && itwaveFrame) {
+      var kStr = (itwaveMorphInfo && itwaveMorphInfo.active)
+        ? (' · K=' + itwaveMorphInfo.activePartials + '/' + itwaveMorphInfo.totalPartials)
+        : '';
+      var l2Str = itwaveFrame.l2Detected ? ' · L2✓' : '';
+      iwBadge.textContent = 'Slot ' + (itwaveFrame.slotIndex + 1) + '/' + itwaveFrame.slotCount +
+        ' · μ=' + muNow.toFixed(2) + kStr + l2Str;
+    }
+
+    var ph = Engine.playhead(state, activePts, state.playT);
     window.__lastPlayhead = ph;
 
     // §10 Cutaway Floor 3D Wavetable / MiniMeters 3D Spectrogram field (computed only when active)
@@ -4425,7 +4983,9 @@
     }
     if ((state.toggles.floorWt || state.activeTab === 'floorwt') && Engine.floorField) {
       if (state.floorMode === 'tank' && typeof Engine.projectTankToFloorField === 'function') {
-        floorFieldData = Engine.projectTankToFloorField(ensureFloorTank(), state, state.playT, {
+        var liveTank = ensureFloorTank();
+        state._floorTankRef = liveTank;
+        floorFieldData = Engine.projectTankToFloorField(liveTank, state, state.playT, {
           step: !!(state.toggles.animate && !state.staticMode)
         });
         state._lastTankInfo = {
@@ -4437,16 +4997,26 @@
           alpha: floorFieldData.alpha
         };
       } else {
+        state._floorTankRef = null;
         state._lastTankInfo = null;
         var audioOpts = (FloorView && FloorView.getAudioOptions) ? FloorView.getAudioOptions(state) : null;
         floorFieldData = Engine.floorField(state, state.playT, audioOpts || undefined);
       }
+      state._lastFloorInfo = floorFieldData ? {
+        mode: floorFieldData.mode || state.floorMode || 'wavetable',
+        peakFreqHz: Number(floorFieldData.peakFreqHz || 0),
+        peakMag: Number(floorFieldData.peakMag || 0),
+        bwRms: (floorFieldData.bitwave && floorFieldData.bitwave.dynamics)
+          ? Number(floorFieldData.bitwave.dynamics.rms || 0) : 0
+      } : null;
     } else {
+      state._floorTankRef = null;
       state._lastTankInfo = null;
+      state._lastFloorInfo = null;
     }
 
     // Always render Hero 3D Sphere + Zoom Lens (when open) + Multi-Chime Front f(x) Rack/Menu (when active)
-    Scene3D.update(state, state.playT, state.points, lastRendered, floorFieldData);
+    Scene3D.update(state, state.playT, activePts, lastRendered, floorFieldData, itwaveFrame, itwaveMorphInfo);
     var nullBadge = $('floorBwNullBadge');
     if (nullBadge) {
       var cp = state._lastCollapseProfile;
@@ -4460,22 +5030,31 @@
     var condOut = $('conductiveInfoOut');
     if (condOut && state.toggles.conductiveMesh && state._lastConductiveInfo) {
       var ci = state._lastConductiveInfo;
+      var holdTxt = ci.hold ? 'HOLD · ' : '';
+      var modeTxt = ci.modes
+        ? ('ℓ=' + ci.modes.dominantL + ' ' + ci.modes.dominantLabel.split(' ')[0] + ' ' + ci.modes.dominantPct + '%')
+        : (ci.dominantBand ? ci.dominantBand.label : 'Y0,0');
+      var regTxt = ci.regime ? (' · ' + ci.regime) : '';
+      var foldTxt = (state._lastFoldInfo && state._lastFoldInfo.active && state._lastFoldInfo.foldLock)
+        ? (' · ' + (state._lastFoldInfo.polarity === 'NODAL-FOLD' ? 'Nodal' : 'Crest') + ' ' + state._lastFoldInfo.foldLock.pct + '%')
+        : '';
       var radTxt = (ci.radiancePotential != null && Math.abs(ci.radiancePotential - 1) > 0.01)
         ? (' · Φ ' + ci.radiancePotential.toFixed(2))
         : '';
-      condOut.textContent = 'uᵀLu ' + ci.metrics.dirichletEnergy.toFixed(2) +
-        ' · ' + (ci.dominantBand ? ci.dominantBand.label : 'Y0,0') +
-        ' · ηˡ ' + ci.transmissionPct + '%' + radTxt;
+      condOut.textContent = holdTxt + modeTxt + regTxt +
+        ' · uᵀLu ' + ci.metrics.dirichletEnergy.toFixed(2) +
+        ' · K ' + ci.metrics.kineticEnergy.toFixed(2) +
+        foldTxt + radTxt;
     }
     Magnifier2D.update(state, state.playT);
     if (ChimeRack && typeof ChimeRack.update === 'function') {
-      ChimeRack.update(state, state.points, state.playT, floorFieldData);
+      ChimeRack.update(state, activePts, state.playT, floorFieldData);
     }
 
     // Update active dock tab views (plus Lissajous Crosshair for agreement hook)
-    Lissajous2D.update(state, state.playT, state.points, lastRendered);
+    Lissajous2D.update(state, state.playT, activePts, curveDirtyKey);
     if (state.activeTab === 'scopes') {
-      TimeSeries.update(state, state.points, lastRendered, state.playT);
+      TimeSeries.update(state, activePts, curveDirtyKey, state.playT);
     } else if (state.activeTab === 'harmonics') {
       Harmonics2D.update(state);
     } else if (state.activeTab === 'frobenius') {

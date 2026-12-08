@@ -22,23 +22,38 @@
     { id: 'qPrime',   label: 'Prime Key',    desc: 'Target-aware key signature: snap strictly onto prime orders/ratios (cofactor 1, zero subgroup collapse).', targetAware: true },
     { id: 'qDivisor', label: 'Divisor Key',  desc: 'Target-aware lattice: snap onto divisors of active composite Order N / 60 (shared LCS clockwork gears).', targetAware: true },
     { id: 'qJust',    label: 'Just / Modal', desc: 'Target-aware harmonic key: snap Cavity r to exact 0-cent Consonant Ratio locks or 5-limit musical steps.', targetAware: true },
+    { id: 'dim4d',    label: 'Dim 4^d',      desc: 'Holographic dimensional scaling N(d) = 4^d (4¹=4 spine → 4²=16 hex slice → 4³=64 R₆₄ barrel). Invert to lock inversely with Collapse λ!' },
     { id: 'qNibble',  label: 'Quant 4-Bit',  desc: 'Quantize signal onto 16 discrete 4-bit nibble steps (0x0..0xF).' },
     { id: 'q12',      label: 'Quant 12-Tone',desc: 'Quantize onto the 12 chromatic pitch classes (30 deg steps on Phase).' },
     { id: 'fifths',   label: 'Fifths (+7)',  desc: 'Step around the Circle of Fifths (+7 mod 12); Invert for Circle of Fourths (+5).' },
     { id: 'qSyzygy',  label: 'Snap Syzygy',  desc: 'Lock modulation onto modal ratios (0, .50, 2/3, -3dB, .75).' },
+    { id: 'resQ',     label: 'Resonant Q Bell', desc: 'Pro-Q 4 style second-order resonant bell centered at x=0 (Q = 1/(1−η) from hollow shell sharpness; Invert to notch/cut).' },
     { id: 'gate8',    label: 'Gate == 0x8',  desc: 'Logical highlight / pulse on 1000_2 (8) zero-crossing.' },
     { id: 'gatePlat', label: 'Gate |z|<=r',  desc: 'Pass signal only inside Archimedes constant-area plateau.' }
   ];
 
   var TAPS = [
-    { id: 'tap_sliceZ',  label: 'Slice z(t)',    short: 'z(t)', color: '#6ee7a0' },
-    { id: 'tap_eta',     label: 'eta = r/R',     short: 'eta',  color: '#36d6c8' },
-    { id: 'tap_eta2',    label: 'eta^2 Jacobian',short: 'eta2', color: '#4df3dd' },
-    { id: 'tap_phase',   label: 'Phase phi',     short: 'phi',  color: '#9d8cff' },
-    { id: 'tap_nibble',  label: '4-Bit Nibble',  short: '4b',   color: '#ffb04d' },
-    { id: 'tap_bitwave', label: 'BitWave Reg',   short: 'bw',   color: '#4af28a' },
-    { id: 'tap_detune',  label: 'Tuner Δ¢',      short: 'Δ¢',   color: '#ffd166' },
-    { id: 'tap_dV',      label: 'Vessel V̇/V',    short: 'V̇/V',  color: '#38bdf8' }
+    { id: 'tap_sliceZ',     label: 'Slice z(t)',    short: 'z(t)', color: '#6ee7a0', desc: 'Archimedes axial slice height z/R ∈ [−1, +1] sweeping across the constant-area cavity plateau.' },
+    { id: 'tap_eta',        label: 'eta = r/R',     short: 'eta',  color: '#36d6c8', desc: 'Cavity-to-carrier radius ratio η = r/R mapped bipolarly across [−1, +1].' },
+    { id: 'tap_eta2',       label: 'eta^2 Jacobian',short: 'eta2', color: '#4df3dd', desc: 'Isochoric Lock-V radial Jacobian dR/dr|_V = η² = A_in / A_out.' },
+    { id: 'tap_phase',      label: 'Phase phi',     short: 'phi',  color: '#9d8cff', desc: 'Current oscillator phase φ normalized across [−180°, +180°] → [−1, +1].' },
+    { id: 'tap_polarity4d', label: '4D Polarity',   short: 'cosβ', color: '#ff5ca8', desc: 'Unitary 4D Phase polarity cos(β) ∈ [−1, +1] (+1 normal, 0 orthogonal quadrature 90°, −1 inverted polarity).' },
+    { id: 'tap_nibble',     label: '4-Bit Nibble',  short: '4b',   color: '#ffb04d', desc: 'Four-Bit Orbit elevation nibble (0x0..0xF centered on 0x8 palindrome).' },
+    { id: 'tap_bitwave',    label: 'BitWave Reg',   short: 'bw',   color: '#4af28a', desc: 'Live BitWave monotone-cubic register waveform sampled at master clock Φ.' },
+    { id: 'tap_detune',     label: 'Tuner Δ¢',      short: 'Δ¢',   color: '#ffd166', desc: 'Vessel Calculus V⁽²⁾ modal detuning residual relative to nearest simple ratio lock.' },
+    { id: 'tap_dV',         label: 'Vessel V̇/V',    short: 'V̇/V',  color: '#38bdf8', desc: 'Normalized volumetric breathing rate V̇/V (real part of Laplace frequency s = V̇/V + iω).' },
+    { id: 'tap_barrier',    label: '|P|−R Barrier', short: '|P|R', color: '#ff6b7a', desc: 'Epicenter vector signed crossing (|P| − R)/R: 0 sits ON SPHERE, negative inside shell/cavity, positive pierces OUTSIDE.' },
+    { id: 'tap_quadVel',    label: 'Quad dθ/dt',    short: 'dθ',   color: '#60a5fa', desc: 'Instantaneous 2D quadrature angular velocity (x·ẏ − y·ẋ)/(x²+y²) from 1 · Scopes (zero FFT).' },
+    { id: 'tap_collapseZ',  label: 'Collapse Z',    short: 'Z',    color: '#4af28a', desc: 'Dual-quadrature Collapse error voltage Z = A − K (drops to 0 at exact κ=1 −∞ dB null lock).' },
+    { id: 'tap_specPeak',   label: 'Spec Peak Hz',  short: 'fPk',  color: '#ff5ca8', desc: 'Dominant log-frequency spectrogram peak (32 Hz – 12 kHz) from 6 · Floor WT / ItWave.' },
+    { id: 'tap_meshEnergy', label: 'Mesh uᵀLu',     short: 'uLu',  color: '#4df3dd', desc: 'Conductive Icosphere Dirichlet potential tension (½ uᵀLu): rises while sculpted/held, drops on snap-back release.' },
+    { id: 'tap_meshKinetic',label: 'Mesh Kinetic',  short: 'Kin',  color: '#ff8c42', desc: 'Conductive Icosphere wave velocity energy (½‖u̇‖²): 0 while held/paused, spikes on Ping & snap-back release!' },
+    { id: 'tap_foldLock',   label: 'Fold Lock',     short: 'Fold', color: '#a78bfa', desc: 'Two-Way Mesh ↔ Trace Fold Lock fidelity [0..1] (how tightly the folded orbit settles into nodal valleys or resonant crests).' },
+    { id: 'tap_domModeL',   label: 'Mesh Mode ℓ',   short: 'ℓ',    color: '#38bdf8', desc: 'Dominant Spherical Harmonic degree ℓ/4 ∈ [0..1] of the Conductive Laplacian Mesh (0=Monopole, .25=Dipole, .50=Quadrupole, .75=Quadray, 1=Hexadecapole).' },
+    { id: 'tap_archDiff',   label: 'Arch ΔΦ',       short: 'ΔΦ',   color: '#6ee7a0', desc: 'Archimedes Differential Slice residual energy [0..1] (drops to 0 at −∞ dB Null lock, rises on constructive mismatch).' },
+    { id: 'tap_tankEnergy', label: 'Tank ∂u/∂t',    short: '∂u',   color: '#ffb04d', desc: 'Eikonal 2D Tank wave velocity |∂u/∂t| & ripple energy across the refractive cavity ring.' },
+    { id: 'tap_rollSpeed',  label: 'Roll |ω|',      short: '|ω|',  color: '#36d6c8', desc: 'Fluid-driven Trackball angular roll speed |ω| around the fixed epicenter (scaled by hollow-sphere inertia μ_I(η) & Radiance Φ).' },
+    { id: 'tap_itwave',     label: 'ItWave STFT',   short: 'IW',   color: '#67e8f9', desc: 'Live ItWave STFT spectrogram scanhead & spectral centroid [-1..+1]: route to Freq f, Phase φ, Cavity r, or Collapse λ!' }
   ];
 
   function evalBitWaveTap(phase, state, playT) {
@@ -58,6 +73,9 @@
     archimedesZNorm: { key: 'archimedesZNorm', label: 'Slice z/R',  min: -1.0, max: 1.0,  isInt: false, inputId: 'rackSliceZ',      outId: 'rackSliceZOut',      fmt: function (v) { return (v >= 0 ? '+' : '') + v.toFixed(2); } },
     orderN:          { key: 'orderN',          label: 'Order N',    min: 5,    max: 64,   isInt: true,  inputId: 'orderN',          outId: 'orderNOut',          fmt: function (v) { return String(Math.round(v)); } },
     phaseDeg:        { key: 'phaseDeg',        label: 'Phase phi',  min: -180, max: 180,  isInt: false, inputId: 'phaseSlider',     outId: 'phaseOut',           fmt: function (v) { return Math.round(v) + '\u00B0'; } },
+    phase4dDeg:      { key: 'phase4dDeg',      label: 'Phase 4D β', min: -180, max: 180,  isInt: false, def: 0, inputId: 'phase4dSlider', outId: 'phase4dOut',      fmt: function (v) { var r = Math.round(v); return (r > 0 ? '+' : '') + r + '\u00B0'; } },
+    kleinMorph:      { key: 'kleinMorph',      label: 'Klein V4',   min: 0.0,  max: 3.0,  isInt: false, def: 3.0, inputId: 'kleinMorphSlider', outId: 'kleinMorphOut', fmt: function (v) { var E = Harmony.engine; return (E && E.kleinV4State) ? E.kleinV4State(v).label : v.toFixed(2); } },
+    kleinCosMorph:   { key: 'kleinCosMorph',   label: 'Klein cos',  min: 0.0,  max: 3.0,  isInt: false, def: 0.0, inputId: 'kleinCosSlider',   outId: 'kleinCosOut',   fmt: function (v) { var E = Harmony.engine; return (E && E.kleinCosineState) ? E.kleinCosineState(v).label : v.toFixed(2); } },
     f:               { key: 'f',               label: 'Freq f',     min: 0.5,  max: 8.0,  isInt: false, inputId: 'freq',            outId: 'freqOut',            fmt: function (v) { return v.toFixed(1); } },
     amp:             { key: 'amp',             label: 'Gain amp',   min: 0.1,  max: 2.5,  isInt: false, inputId: 'amp',             outId: 'ampOut',             fmt: function (v) { return v.toFixed(2); } },
     K:               { key: 'K',               label: 'Partials K', min: 0,    max: 14,   isInt: true,  inputId: 'harmonicsK',      outId: 'harmonicsKOut',      fmt: function (v) { return String(Math.round(v)); } },
@@ -68,6 +86,21 @@
     k:               { key: 'k',               label: 'Ratio k',    min: 1,    max: 8,    isInt: true,  inputId: 'ratioK',          outId: 'ratioKOut',          fmt: function (v) { return String(Math.round(v)); } },
     collapseLambda:  { key: 'collapseLambda',  label: 'Collapse λ', min: 0.0,  max: 1.0,  isInt: false, inputId: 'collapseLambdaSlider', outId: 'collapseLambdaOut', fmt: function (v) { return v.toFixed(2); } },
     attractKappa:    { key: 'attractKappa',    label: 'Attract κ',  min: 0.0,  max: 1.0,  isInt: false, inputId: 'attractKappaSlider',   outId: 'attractKappaOut',   fmt: function (v) { return v.toFixed(2); } },
+    itwaveMorph:     { key: 'itwaveMorph',     label: 'ItWave μ',   min: 0.0,  max: 1.0,  isInt: false, inputId: 'itwaveMorphSlider',    outId: 'itwaveMorphOut',    fmt: function (v) { return v.toFixed(2); } },
+    conductiveViscosity:     { key: 'conductiveViscosity',     label: 'Mesh Damp γ',    min: 0.002, max: 0.16, isInt: false, def: 0.028, inputId: 'condViscSlider',    outId: 'condViscOut',    fmt: function (v) { return v.toFixed(3); } },
+    conductiveCoupling:      { key: 'conductiveCoupling',      label: 'Strut Coup g',   min: 0.0,   max: 0.18, isInt: false, def: 0.09,  inputId: 'condCoupSlider',    outId: 'condCoupOut',    fmt: function (v) { return Math.round(v * 100) + '%'; } },
+    foldCoupling:            { key: 'foldCoupling',            label: 'Fold χ',         min: -1.0,  max: 1.0,  isInt: false, def: 0.0,   inputId: 'condFoldSlider',    outId: 'condFoldOut',    fmt: function (v) { if (Math.abs(v) < 0.01) return '0.00'; return (v > 0 ? '+' : '−') + Math.abs(v).toFixed(2); } },
+    conductiveModeBlend:     { key: 'conductiveModeBlend',     label: 'Mesh Wave↔Heat', min: 0.0,   max: 1.0,  isInt: false, def: 0.0,   inputId: 'condModeSlider',    outId: 'condModeOut',    fmt: function (v) { return v < 0.25 ? 'Wave' : (v > 0.75 ? 'Heat' : (Math.round(v * 100) + '%H')); } },
+    conductiveBoundaryBlend: { key: 'conductiveBoundaryBlend', label: 'Mesh Osm↔Fold',  min: 0.0,   max: 1.0,  isInt: false, def: 0.0,   fmt: function (v) { return v >= 0.5 ? ('Fold ' + Math.round(v * 100) + '%') : ('Osm ' + Math.round((1 - v) * 100) + '%'); } },
+    conductiveHoldGate:      { key: 'conductiveHoldGate',      label: 'Mesh Hold Gate', min: 0.0,   max: 1.0,  isInt: false, def: 0.0,   fmt: function (v) { return v >= 0.5 ? 'HOLD' : 'LIVE'; } },
+    meshExcite:              { key: 'meshExcite',              label: 'Mesh Excite',    min: -1.0,  max: 1.0,  isInt: false, def: 0.0,   inputId: 'condExciteSlider',  outId: 'condExciteOut',  fmt: function (v) { return (v >= 0 ? '+' : '') + v.toFixed(2); } },
+    floorSmooth:             { key: 'floorSmooth',             label: 'Tank Visc / Sm', min: 0.0,   max: 1.0,  isInt: false, def: 0.52,  inputId: 'floorSmoothSlider', outId: 'floorSmoothOut', fmt: function (v) { return Math.round(v * 100) + '%'; } },
+    floorDepth:              { key: 'floorDepth',              label: 'Tank Depth',     min: 0.15,  max: 1.25, isInt: false, def: 0.68,  inputId: 'floorDepthSlider',  outId: 'floorDepthOut',  fmt: function (v) { return Math.round(v * 100) + '%'; } },
+    tankBoundaryBlend:       { key: 'tankBoundaryBlend',       label: 'Tank Osm↔Fold',  min: 0.0,   max: 1.0,  isInt: false, def: 0.0,   fmt: function (v) { return v >= 0.5 ? ('Fold ' + Math.round(v * 100) + '%') : ('Osm ' + Math.round((1 - v) * 100) + '%'); } },
+    tankRefractMix:          { key: 'tankRefractMix',          label: 'Tank Refract α', min: 0.0,   max: 1.0,  isInt: false, def: 1.0,   fmt: function (v) { return Math.round(v * 100) + '%'; } },
+    tankExcite:              { key: 'tankExcite',              label: 'Tank Excite',    min: -1.0,  max: 1.0,  isInt: false, def: 0.0,   fmt: function (v) { return (v >= 0 ? '+' : '') + v.toFixed(2); } },
+    fluidRoll:               { key: 'fluidRoll',               label: 'Fluid Roll',     min: 0.0,   max: 1.0,  isInt: false, def: 0.0,   fmt: function (v) { return Math.round(v * 100) + '%'; } },
+    archDiffMorph:           { key: 'archDiffMorph',           label: 'Arch Null↔Sum',  min: -1.0,  max: 1.0,  isInt: false, def: -1.0,  fmt: function (v) { return v < -0.33 ? 'Null' : (v > 0.33 ? 'Sum' : 'Mod'); } },
     floorZoomLog:    { key: 'floorZoomLog',    label: 'Floor Zoom', min: 0.0,  max: 1.0,  isInt: false, inputId: 'floorZoomSlider', outId: 'floorZoomOut',       fmt: function (v) { var E = Harmony.engine; return (E && E.fmtZoomSec && E.floorZoomSec) ? E.fmtZoomSec(E.floorZoomSec(v)) : v.toFixed(2); } }
   };
 
@@ -124,6 +157,12 @@
       var idxK = clamp(Math.round(((x + 1) * 0.5) * (steps - 1)), 0, steps - 1);
       return (idxK / (steps - 1)) * 2 - 1;
     }
+    if (op === 'dim4d') {
+      // Exact exponential scaling 4^(1 + 2u) in [4, 64] mapped to [-1, +1] so u=0->4^1, u=0.5->4^2=16, u=1->4^3=64
+      var u4 = clamp((x + 1) * 0.5, 0, 1);
+      var n4 = Math.pow(4, 1 + 2 * u4);
+      return clamp((n4 - 34) / 30, -1, 1);
+    }
     if (op === 'qNibble')  return Math.round(((x + 1) * 0.5) * 15) / 7.5 - 1;
     if (op === 'q12') {
       var k12 = clamp(Math.floor(((x + 1) * 0.5) * 12), 0, 11);
@@ -139,6 +178,12 @@
       var idx = clamp(Math.floor(((x + 1) * 0.5) * snaps.length), 0, snaps.length - 1);
       return snaps[idx] * 2 - 1;
     }
+    if (op === 'resQ') {
+      var etaQ = (ctx && typeof ctx.eta === 'number' && isFinite(ctx.eta)) ? clamp(ctx.eta, 0, 0.92) : 0.45;
+      var qFactor = clamp(1 / Math.max(0.125, 1 - etaQ), 1, 8);
+      var uDet = 2 * qFactor * x;
+      return 1 / Math.sqrt(1 + uDet * uDet);
+    }
     if (op === 'gate8') {
       return (ctx && ctx.nibble === 8) ? 1 : (((ctx ? ctx.nibble : 8) / 7.5) - 1) * 0.65;
     }
@@ -149,6 +194,170 @@
     return x;
   }
 
+  // ---- Free-Compute Vantage Point Evaluators (zero-FFT, read-only) ----
+  var LOG_SPEC_MIN = Math.log(32);
+  var LOG_SPEC_SPAN = Math.log(12000 / 32);
+
+  function samplePointAt(state, playT, Engine) {
+    var tNorm = ((playT || 0) % 1 + 1) % 1;
+    var pts = state && state.points;
+    if (pts && pts.length > 2) {
+      var idx = Math.round(tNorm * (pts.length - 1));
+      var p = pts[clamp(idx, 0, pts.length - 1)];
+      if (p && p.valid) {
+        var iPrev = (idx - 1 + pts.length) % pts.length;
+        var iNext = (idx + 1) % pts.length;
+        var pPrev = pts[iPrev];
+        var pNext = pts[iNext];
+        var dt = 2 / Math.max(1, pts.length - 1);
+        return { p: p, pPrev: pPrev, pNext: pNext, dt: dt };
+      }
+    }
+    if (Engine && typeof Engine.point === 'function' && state && state.formulas && state.formulas.x && state.formulas.y) {
+      var eps = 0.002;
+      var pc = Engine.point(state, tNorm);
+      var pp = Engine.point(state, (tNorm - eps + 1) % 1);
+      var pn = Engine.point(state, (tNorm + eps) % 1);
+      if (pc && pc.valid) return { p: pc, pPrev: pp, pNext: pn, dt: 2 * eps };
+    }
+    return null;
+  }
+
+  function evalVantageTaps(state, playT, curR, curEta, curPhaseDeg, Engine) {
+    var tNorm = ((playT || 0) % 1 + 1) % 1;
+    var safeR = Math.max(0.05, curR || 1);
+    var sp = samplePointAt(state, tNorm, Engine);
+
+    // 1. Epicenter |P| - R Barrier Crossing: 0 = ON SPHERE, <0 inside, >0 piercing outside
+    var barrierVal = 0;
+    var quadVelVal = 0;
+    if (sp && sp.p && sp.p.valid) {
+      var px = sp.p.x, py = sp.p.y, pz = sp.p.z || 0;
+      var mag = Math.sqrt(px * px + py * py + pz * pz);
+      barrierVal = clamp((mag - safeR) / safeR, -1, 1);
+
+      if (sp.pPrev && sp.pNext && sp.pPrev.valid && sp.pNext.valid && sp.dt > 0) {
+        var dx = (sp.pNext.x - sp.pPrev.x) / sp.dt;
+        var dy = (sp.pNext.y - sp.pPrev.y) / sp.dt;
+        var r2 = px * px + py * py;
+        var omega = r2 > 1e-8 ? ((px * dy - py * dx) / r2) : 0;
+        quadVelVal = isFinite(omega) ? clamp(Math.tanh(omega / (Math.PI * 4)), -1, 1) : 0;
+      }
+    } else {
+      var ampFallback = (state && typeof state.amp === 'number' && isFinite(state.amp)) ? state.amp : 1;
+      barrierVal = clamp(ampFallback - 1, -1, 1);
+      var fFallback = (state && typeof state.f === 'number' && isFinite(state.f)) ? state.f : 1;
+      quadVelVal = clamp(Math.tanh(fFallback * 0.5), -1, 1);
+    }
+
+    // 3. Collapse Z = A - K residual error voltage (0 at exact κ=1 null lock or λ=κ=0)
+    var collapseVal = 0;
+    var cp = state && state._lastCollapseProfile;
+    if (cp && cp.residual && cp.residual.length > 0) {
+      var cIdx = clamp(Math.floor(tNorm * cp.residual.length), 0, cp.residual.length - 1);
+      collapseVal = clamp(Number(cp.residual[cIdx]) || 0, -1, 1);
+    } else if (state && ((state.collapseLambda || 0) > 1e-4 || (state.attractKappa || 0) > 1e-4) &&
+               Engine && typeof Engine.cavityCollapseProfile === 'function') {
+      var cpLive = Engine.cavityCollapseProfile(state, {
+        lambda: state.collapseLambda || 0,
+        kappa: state.attractKappa || 0,
+        bins: 64
+      });
+      if (cpLive && cpLive.residual && cpLive.residual.length > 0) {
+        var cIdx2 = clamp(Math.floor(tNorm * cpLive.residual.length), 0, cpLive.residual.length - 1);
+        collapseVal = clamp(Number(cpLive.residual[cIdx2]) || 0, -1, 1);
+      }
+    }
+
+    // 4. Spectrogram Peak Frequency (log-Hz across 32 Hz .. 12 kHz -> [-1, +1])
+    var fi = state && state._lastFloorInfo;
+    var fHz = (fi && typeof fi.peakFreqHz === 'number' && fi.peakFreqHz > 0)
+      ? fi.peakFreqHz
+      : (98.0 * Math.max(0.25, (state && state.f) || 1) * Math.pow(2, ((curPhaseDeg || 0) / 180) * 0.5));
+    var specNorm = (Math.log(clamp(fHz, 32, 12000)) - LOG_SPEC_MIN) / LOG_SPEC_SPAN;
+    var specPeakVal = clamp(specNorm * 2 - 1, -1, 1);
+
+    // 5. Conductive Mesh Potential Tension (u^T L u) & Kinetic Snap-Back (1/2 ||du/dt||^2)
+    var meshPotVal = 0;
+    var meshKinVal = 0;
+    var ci = state && state._lastConductiveInfo;
+    if (ci) {
+      if (typeof ci.potentialNorm === 'number' && isFinite(ci.potentialNorm)) {
+        meshPotVal = clamp(ci.potentialNorm, 0, 1);
+      } else if (ci.metrics) {
+        meshPotVal = clamp(Math.tanh(Math.max(0, Number(ci.metrics.dirichletEnergy) || 0) * 0.14), 0, 1);
+      }
+      if (typeof ci.kineticNorm === 'number' && isFinite(ci.kineticNorm)) {
+        meshKinVal = clamp(ci.kineticNorm, 0, 1);
+      } else if (ci.metrics) {
+        meshKinVal = clamp(Math.tanh(Math.max(0, Number(ci.metrics.kineticEnergy) || 0) * 0.70), 0, 1);
+      }
+    }
+
+    // 6. Eikonal 2D Tank velocity |du/dt| + wave energy (0 at rest -> +1 on ripples)
+    var tankVal = 0;
+    var ti = state && state._lastTankInfo;
+    if (ti && ti.metrics) {
+      var tVel = Number(ti.metrics.velRms != null ? ti.metrics.velRms : (ti.metrics.peakVel != null ? ti.metrics.peakVel : (ti.metrics.rmsVel || 0))) || 0;
+      var tE = Number(ti.metrics.energyTotal != null ? ti.metrics.energyTotal : (ti.metrics.totalEnergy || 0)) || 0;
+      tankVal = clamp(Math.tanh(Math.max(0, tVel * 2.5 + tE * 0.35)), 0, 1);
+    }
+    var foldLockVal = (state && state._lastFoldInfo && state._lastFoldInfo.active && state._lastFoldInfo.foldLock)
+      ? clamp(Number(state._lastFoldInfo.foldLock.score) || 0, 0, 1)
+      : 0;
+    var domModeLVal = (ci && ci.modes && typeof ci.modes.dominantL === 'number')
+      ? clamp(ci.modes.dominantL / 4, 0, 1)
+      : 0;
+    var archDiffVal = (state && state._lastArchSpec && typeof state._lastArchSpec.residualNorm === 'number')
+      ? clamp(state._lastArchSpec.residualNorm, 0, 1)
+      : 0;
+    var pol4dVal = Math.cos(((Number(state && state.phase4dDeg) || 0) * Math.PI) / 180);
+    var rollSpdVal = (state && state._lastTrackball && typeof state._lastTrackball.rollSpeed === 'number')
+      ? clamp(Math.tanh(state._lastTrackball.rollSpeed * 1.4), 0, 1)
+      : 0;
+
+    // 7. Live ItWave STFT spectrogram energy + spectral centroid + scanhead phase (bipolar [-1..+1], 0 when idle)
+    var itwaveVal = 0;
+    var iwf = state && state._lastItWaveFrame;
+    if (iwf) {
+      var iwMin = Math.max(1, iwf.fMin || 16.35);
+      var iwMax = Math.max(iwMin + 1, iwf.fMax || 8000);
+      var iwPeakN = (iwf.peakFreqHz > 0)
+        ? clamp(Math.log(Math.max(iwMin, iwf.peakFreqHz) / iwMin) / Math.max(1e-6, Math.log(iwMax / iwMin)), 0, 1)
+        : 0.5;
+      var iwColRms = 0;
+      if (iwf.activeColMag && iwf.activeColMag.length) {
+        var iwSq = 0;
+        for (var iwc = 0; iwc < iwf.activeColMag.length; iwc++) {
+          var iwv = iwf.activeColMag[iwc];
+          iwSq += iwv * iwv;
+        }
+        iwColRms = Math.sqrt(iwSq / iwf.activeColMag.length);
+      } else {
+        iwColRms = clamp(iwf.rms || 0, 0, 1);
+      }
+      var iwColE = clamp(iwColRms * 2.4, 0, 1);
+      var iwScan = isFinite(iwf.scanFrac) ? clamp(iwf.scanFrac, 0, 1) : 0;
+      itwaveVal = clamp((iwPeakN * 2 - 1) * (0.35 + 0.65 * iwColE) + 0.45 * iwColE * Math.cos(Math.PI * 2 * iwScan), -1, 1);
+    }
+
+    return {
+      tap_barrier: barrierVal,
+      tap_quadVel: quadVelVal,
+      tap_collapseZ: collapseVal,
+      tap_specPeak: specPeakVal,
+      tap_meshEnergy: meshPotVal,
+      tap_meshKinetic: meshKinVal,
+      tap_foldLock: foldLockVal,
+      tap_domModeL: domModeLVal,
+      tap_archDiff: archDiffVal,
+      tap_polarity4d: pol4dVal,
+      tap_rollSpeed: rollSpdVal,
+      tap_tankEnergy: tankVal,
+      tap_itwave: itwaveVal
+    };
+  }
+
   // ---- Module Instance State ----
   var clockMode = 'playT'; // 'playT' | 'free'
   var freePhi = 0;
@@ -156,6 +365,7 @@
   var lastMasterPhi = 0;
   var routeSeq = 1;
   var selectedRouteId = null;
+  var inspectedSourceId = null;
 
   var lfos = [
     { id: 'lfo1', name: 'LFO 1', short: 'L1', wave: 'sine', ratio: 1,   clef: 0, phaseOff: 0, color: LFO_COLORS[0] },
@@ -184,10 +394,10 @@
     }
     for (var j = 0; j < TAPS.length; j++) {
       if (TAPS[j].id === srcId) {
-        return { label: TAPS[j].label, short: TAPS[j].short, color: TAPS[j].color };
+        return { label: TAPS[j].label, short: TAPS[j].short, color: TAPS[j].color, desc: TAPS[j].desc || '' };
       }
     }
-    return { label: srcId, short: srcId, color: '#36d6c8' };
+    return { label: srcId, short: srcId, color: '#36d6c8', desc: '' };
   }
 
   function hasActiveRoutes() {
@@ -212,6 +422,79 @@
   function writeStateParam(state, key, val) {
     if (key === 'phaseDeg') {
       state.phaseRad = val * Math.PI / 180;
+    } else if (key === 'kleinMorph') {
+      state.kleinMorph = val;
+      var E = Harmony.engine;
+      var kv = (E && typeof E.kleinV4State === 'function') ? E.kleinV4State(val, state.twinMode) : null;
+      if (kv) {
+        state.twinMode = kv.mode;
+        if (state.toggles) state.toggles.syzygy = (kv.mode !== 'off');
+        if (typeof document !== 'undefined') {
+          var btns = document.querySelectorAll('.seg-btn[data-twin]');
+          for (var bi = 0; bi < btns.length; bi++) {
+            btns[bi].classList.toggle('active', btns[bi].getAttribute('data-twin') === kv.mode);
+          }
+        }
+      }
+    } else if (key === 'conductiveModeBlend') {
+      state.conductiveModeBlend = val;
+      state.conductiveMode = val >= 0.5 ? 'diffusion' : 'wave';
+      if (typeof document !== 'undefined') {
+        var cmBtns = document.querySelectorAll('.cond-mode-btn[data-cmode]');
+        for (var cmi = 0; cmi < cmBtns.length; cmi++) {
+          cmBtns[cmi].classList.toggle('active', cmBtns[cmi].getAttribute('data-cmode') === state.conductiveMode);
+        }
+      }
+    } else if (key === 'conductiveBoundaryBlend') {
+      state.conductiveBoundaryBlend = val;
+      state.conductiveBoundary = val >= 0.5 ? 'wavefold' : 'osmosis';
+      if (typeof document !== 'undefined') {
+        var cbBtns = document.querySelectorAll('.cond-bnd-btn[data-cbnd]');
+        for (var cbi = 0; cbi < cbBtns.length; cbi++) {
+          cbBtns[cbi].classList.toggle('active', cbBtns[cbi].getAttribute('data-cbnd') === state.conductiveBoundary);
+        }
+      }
+    } else if (key === 'conductiveHoldGate') {
+      state.conductiveHoldGate = val;
+      state.conductiveHold = val >= 0.5;
+      if (typeof document !== 'undefined') {
+        var hBtn = document.getElementById('btnCondHold');
+        if (hBtn) {
+          hBtn.classList.toggle('is-hold', state.conductiveHold);
+          hBtn.textContent = state.conductiveHold ? 'Hold' : 'Live';
+        }
+      }
+    } else if (key === 'tankBoundaryBlend') {
+      state.tankBoundaryBlend = val;
+      state.tankBoundary = val >= 0.5 ? 'wavefold' : 'osmosis';
+      if (typeof document !== 'undefined') {
+        var tbBtns = document.querySelectorAll('.floor-tank-bnd[data-tbnd]');
+        for (var tbi = 0; tbi < tbBtns.length; tbi++) {
+          tbBtns[tbi].classList.toggle('active', tbBtns[tbi].getAttribute('data-tbnd') === state.tankBoundary);
+        }
+      }
+    } else if (key === 'tankRefractMix') {
+      state.tankRefractMix = val;
+      state.tankRefractive = val >= 0.5;
+      if (typeof document !== 'undefined') {
+        var trBtn = document.getElementById('btnFloorTankRefract');
+        if (trBtn) trBtn.classList.toggle('active', state.tankRefractive);
+      }
+    } else if (key === 'fluidRoll') {
+      state.fluidRoll = val;
+      if (typeof document !== 'undefined') {
+        var frBtn = document.getElementById('btnFloorTankRoll');
+        if (frBtn) frBtn.classList.toggle('active', val > 0.05);
+      }
+    } else if (key === 'archDiffMorph') {
+      state.archDiffMorph = val;
+      state.archSpecMode = val < -0.33 ? 'null' : (val > 0.33 ? 'sum' : 'mod');
+      if (typeof document !== 'undefined') {
+        var adBtns = document.querySelectorAll('.arch-diff-btn[data-archdiff]');
+        for (var adi = 0; adi < adBtns.length; adi++) {
+          adBtns[adi].classList.toggle('active', adBtns[adi].getAttribute('data-archdiff') === state.archSpecMode);
+        }
+      }
     } else {
       state[key] = val;
     }
@@ -264,6 +547,18 @@
       srcDerivs[l.id] = evalWaveDeriv(l.wave, lPhase) * effRate;
     }
 
+    // Read 4-bit nibble and live Auto z(t) slice position from single-source Engine
+    var nibble = 8;
+    if (Engine && typeof Engine.fourBitOrbit === 'function') {
+      var fb = Engine.fourBitOrbit(state, playT || 0);
+      nibble = fb ? fb.nibbleVal : 8;
+    }
+    var liveSliceZ = (typeof state.archimedesZNorm === 'number') ? state.archimedesZNorm : 0;
+    if (state.archimedesAuto !== false && Engine && typeof Engine.sphereResonance === 'function') {
+      var resNow = Engine.sphereResonance(state, playT || 0);
+      if (resNow && resNow.slice) liveSliceZ = resNow.slice.zNorm;
+    }
+
     var active = hasActiveRoutes();
     if (!active) {
       liveRates = { dR: 0, dr: 0, dV: 0, dVOverV: 0, isLockedV: true };
@@ -276,6 +571,44 @@
           appHooks.onParamsRestored();
         }
       }
+      // Populate read-only tap telemetry even at 0 routes for progressive ModMatrix awareness
+      var idleR = Math.max(0.05, (state && state.r != null) ? state.r : 1);
+      var idleRIn = clamp((state && state.rIn != null) ? state.rIn : 0, 0, idleR);
+      var idleEta = clamp(idleRIn / idleR, 0, 0.98);
+      var idlePhaseDeg = readStateParam(state, 'phaseDeg') || 0;
+      srcValues.tap_sliceZ = clamp(liveSliceZ, -1, 1);
+      srcValues.tap_eta = idleEta * 2 - 1;
+      srcValues.tap_eta2 = (idleEta * idleEta) * 2 - 1;
+      srcValues.tap_phase = clamp(idlePhaseDeg / 180, -1, 1);
+      srcValues.tap_nibble = (nibble - 8) / 8;
+      srcValues.tap_bitwave = evalBitWaveTap(phi, state, playT);
+      if (Engine && typeof Engine.tunerReadout === 'function') {
+        var idleProbe = Engine.tunerReadout({
+          r: idleR, rIn: idleRIn, f: (state && state.f) || 1,
+          phaseRad: (state && state.phaseRad) || 0,
+          sentinelOctave: (state && state.sentinelOctave) || 0,
+          lockVolume: !!(state && state.lockVolume), tunerMode: 'ratio'
+        }, playT || 0, { dR: 0, dr: 0 });
+        srcValues.tap_detune = idleProbe.detuneSignal;
+        srcValues.tap_dV = idleProbe.dVSignal;
+      } else {
+        srcValues.tap_detune = 0;
+        srcValues.tap_dV = 0;
+      }
+      var idleVant = evalVantageTaps(state, playT, idleR, idleEta, idlePhaseDeg, Engine);
+      srcValues.tap_barrier = idleVant.tap_barrier;
+      srcValues.tap_quadVel = idleVant.tap_quadVel;
+      srcValues.tap_collapseZ = idleVant.tap_collapseZ;
+      srcValues.tap_specPeak = idleVant.tap_specPeak;
+      srcValues.tap_meshEnergy = idleVant.tap_meshEnergy;
+      srcValues.tap_meshKinetic = idleVant.tap_meshKinetic;
+      srcValues.tap_foldLock = idleVant.tap_foldLock;
+      srcValues.tap_domModeL = idleVant.tap_domModeL;
+      srcValues.tap_archDiff = idleVant.tap_archDiff;
+      srcValues.tap_polarity4d = idleVant.tap_polarity4d;
+      srcValues.tap_rollSpeed = idleVant.tap_rollSpeed;
+      srcValues.tap_tankEnergy = idleVant.tap_tankEnergy;
+      srcValues.tap_itwave = idleVant.tap_itwave;
       return { active: false, changed: restored, phi: phi };
     }
 
@@ -285,21 +618,12 @@
     for (var tk in TARGETS) {
       if (!Object.prototype.hasOwnProperty.call(TARGETS, tk)) continue;
       if (typeof baseValues[tk] !== 'number') {
-        baseValues[tk] = readStateParam(state, tk);
+        var curSeed = readStateParam(state, tk);
+        baseValues[tk] = (typeof curSeed === 'number' && isFinite(curSeed))
+          ? curSeed
+          : (TARGETS[tk].def != null ? TARGETS[tk].def : TARGETS[tk].min);
       }
       effValues[tk] = baseValues[tk];
-    }
-
-    // Read 4-bit nibble and live Auto z(t) slice position from single-source Engine
-    var nibble = 8;
-    if (Engine && typeof Engine.fourBitOrbit === 'function') {
-      var fb = Engine.fourBitOrbit(state, playT || 0);
-      nibble = fb ? fb.nibbleVal : 8;
-    }
-    var liveSliceZ = (typeof state.archimedesZNorm === 'number') ? state.archimedesZNorm : 0;
-    if (state.archimedesAuto !== false && Engine && typeof Engine.sphereResonance === 'function') {
-      var resNow = Engine.sphereResonance(state, playT || 0);
-      if (resNow && resNow.slice) liveSliceZ = resNow.slice.zNorm;
     }
 
     // Check upfront whether archimedesZNorm is a destination of any active route
@@ -326,6 +650,22 @@
       srcValues.tap_phase = clamp(effValues.phaseDeg / 180, -1, 1);
       srcValues.tap_nibble = (nibble - 8) / 8;
       srcValues.tap_bitwave = evalBitWaveTap(phi, state, playT);
+
+      // Free-compute vantage taps from 1 · Scopes, Collapse, 6 · Floor WT, Conductive Mesh & Tank
+      var vant = evalVantageTaps(state, playT, curR, curEta, effValues.phaseDeg, Engine);
+      srcValues.tap_barrier = vant.tap_barrier;
+      srcValues.tap_quadVel = vant.tap_quadVel;
+      srcValues.tap_collapseZ = vant.tap_collapseZ;
+      srcValues.tap_specPeak = vant.tap_specPeak;
+      srcValues.tap_meshEnergy = vant.tap_meshEnergy;
+      srcValues.tap_meshKinetic = vant.tap_meshKinetic;
+      srcValues.tap_foldLock = vant.tap_foldLock;
+      srcValues.tap_domModeL = vant.tap_domModeL;
+      srcValues.tap_archDiff = vant.tap_archDiff;
+      srcValues.tap_polarity4d = vant.tap_polarity4d;
+      srcValues.tap_rollSpeed = vant.tap_rollSpeed;
+      srcValues.tap_tankEnergy = vant.tap_tankEnergy;
+      srcValues.tap_itwave = vant.tap_itwave;
 
       // Compute Vessel Calculus live Tuner Δ¢ and V̇/V taps deterministically
       if (Engine && typeof Engine.tunerReadout === 'function') {
@@ -380,7 +720,11 @@
             if (rt.op === 'cos') opSlope = -Math.PI * Math.sin(raw * Math.PI);
             else if (rt.op === 'sin') opSlope = Math.PI * Math.cos(raw * Math.PI);
             else if (rt.op === 'jacobian') opSlope = 2 * Math.abs(raw);
-            else if (rt.op !== 'linear') opSlope = 0;
+            else if (rt.op === 'resQ') {
+              var qS = clamp(1 / Math.max(0.125, 1 - curEta), 1, 8);
+              var uS = 2 * qS * raw;
+              opSlope = -(4 * qS * qS * raw) / Math.pow(1 + uS * uS, 1.5);
+            } else if (rt.op !== 'linear') opSlope = 0;
             var contrib = rawD * opSlope * rt.depth * span;
             if (rt.dst === 'r') nextEstDR += contrib;
             else nextEstDr += contrib;
@@ -459,7 +803,9 @@
       if (!Object.prototype.hasOwnProperty.call(TARGETS, k2)) continue;
       var prev = readStateParam(state, k2);
       var eff = effValues[k2];
-      var diff = Math.abs(prev - eff);
+      if (typeof eff !== 'number' || !isFinite(eff)) continue;
+      if (typeof prev !== 'number' && !isTargetRouted(k2)) continue;
+      var diff = typeof prev === 'number' ? Math.abs(prev - eff) : 1;
       if (diff > 1e-12) {
         writeStateParam(state, k2, eff);
         if (diff > 1e-5) changed = true;
@@ -656,16 +1002,30 @@
     if (tapWrap) {
       tapWrap.innerHTML = '';
       for (var t = 0; t < TAPS.length; t++) {
-        var tap = TAPS[t];
-        var item = document.createElement('div');
-        item.className = 'mod-tap-chip';
-        item.innerHTML =
-          '<span class="mono" style="color:' + tap.color + '">' + tap.label + '</span>' +
-          '<button type="button" class="mod-drag-handle small" data-drag-src="' + tap.id + '" data-drag-color="' + tap.color + '" ' +
-            'style="border-color:' + tap.color + ';color:' + tap.color + '" title="Drag ' + tap.label + ' onto any slider">' +
-            '<i style="background:' + tap.color + '"></i>' +
-          '</button>';
-        tapWrap.appendChild(item);
+        (function (tap) {
+          var item = document.createElement('div');
+          var isInsp = inspectedSourceId === tap.id;
+          item.className = 'mod-tap-chip' + (isInsp ? ' inspected' : '');
+          item.setAttribute('data-tap-chip', tap.id);
+          item.title = (tap.desc ? tap.desc + ' — ' : '') + 'Click to inspect live in Scope, or drag (•) onto any slider.';
+          if (isInsp) item.style.borderColor = tap.color;
+          item.innerHTML =
+            '<span class="mod-tap-lbl mono" style="color:' + tap.color + '">' + tap.label + '</span>' +
+            '<span class="mod-tap-right">' +
+              '<em class="mod-tap-val mono" data-tap-val="' + tap.id + '">0.00</em>' +
+              '<button type="button" class="mod-drag-handle small" data-drag-src="' + tap.id + '" data-drag-color="' + tap.color + '" ' +
+                'style="border-color:' + tap.color + ';color:' + tap.color + '" title="Drag ' + tap.label + ' onto any slider">' +
+                '<i style="background:' + tap.color + '"></i>' +
+              '</button>' +
+            '</span>';
+          item.addEventListener('click', function (ev) {
+            if (ev.target && ev.target.closest && ev.target.closest('.mod-drag-handle')) return;
+            inspectedSourceId = (inspectedSourceId === tap.id) ? null : tap.id;
+            renderSourcesUI();
+            renderInspectorUI();
+          });
+          tapWrap.appendChild(item);
+        })(TAPS[t]);
       }
     }
 
@@ -725,7 +1085,9 @@
 
         row.addEventListener('click', function (ev) {
           if (ev.target && ev.target.closest && ev.target.closest('button, select, input')) return;
+          inspectedSourceId = null;
           selectedRouteId = rt.id;
+          renderSourcesUI();
           renderRoutesUI();
         });
 
@@ -813,6 +1175,27 @@
     var leg = document.getElementById('modScopeLegend');
     if (!box) return;
 
+    // If user clicked a vantage tap chip, inspect that live source directly (even with 0 routes)
+    if (inspectedSourceId) {
+      var ism = getSourceMeta(inspectedSourceId);
+      var liveVal = (typeof srcValues[inspectedSourceId] === 'number' && isFinite(srcValues[inspectedSourceId]))
+        ? srcValues[inspectedSourceId] : 0;
+      if (leg) {
+        leg.textContent = 'tap · ' + ism.label;
+        leg.style.color = ism.color;
+      }
+      box.innerHTML =
+        '<div class="mod-insp-top">' +
+          '<span class="mono" style="color:' + ism.color + ';font-weight:600">' + ism.label + '</span>' +
+          '<span class="mini-tag mono" id="modInspLiveVal">' + (liveVal >= 0 ? '+' : '') + liveVal.toFixed(2) + '</span>' +
+        '</div>' +
+        '<div class="mod-insp-desc">' + (ism.desc || 'Free-compute vantage tap — drag its handle (•) onto any Left Rack slider.') + '</div>' +
+        '<div class="mod-insp-foot mono">' +
+          '<span>Drag (•) to Gain, Freq, Order N, or Collapse λ</span>' +
+        '</div>';
+      return;
+    }
+
     var rt = null;
     for (var i = 0; i < routes.length; i++) {
       if (routes[i].id === selectedRouteId) { rt = routes[i]; break; }
@@ -823,7 +1206,7 @@
     }
     if (!rt) {
       if (leg) { leg.textContent = 'idle'; leg.style.color = 'var(--muted)'; }
-      box.innerHTML = '<div class="mod-insp-empty">Select or drag a route to inspect its transfer rule &amp; live waveform.</div>';
+      box.innerHTML = '<div class="mod-insp-empty">Click any Tap to observe its live vantage signal, or drag a (&bull;) handle onto a slider.</div>';
       return;
     }
 
@@ -897,21 +1280,43 @@
     ctx.moveTo(w * 0.75, 0); ctx.lineTo(w * 0.75, h);
     ctx.stroke();
 
-    var rt = null;
-    for (var i = 0; i < routes.length; i++) {
-      if (routes[i].id === selectedRouteId) { rt = routes[i]; break; }
+    // Update live numeric awareness readouts on every tap chip (zero extra math)
+    for (var ti = 0; ti < TAPS.length; ti++) {
+      var tid = TAPS[ti].id;
+      var tv = (typeof srcValues[tid] === 'number' && isFinite(srcValues[tid])) ? srcValues[tid] : 0;
+      var vEl = document.querySelector('[data-tap-val="' + tid + '"]');
+      if (vEl) {
+        vEl.textContent = (tv >= 0 ? '+' : '') + tv.toFixed(2);
+        vEl.classList.toggle('is-hot', Math.abs(tv) > 0.04);
+      }
     }
-    if (!rt && routes.length) rt = routes[0];
+    if (inspectedSourceId) {
+      var ivEl = document.getElementById('modInspLiveVal');
+      if (ivEl) {
+        var ivNow = (typeof srcValues[inspectedSourceId] === 'number' && isFinite(srcValues[inspectedSourceId]))
+          ? srcValues[inspectedSourceId] : 0;
+        ivEl.textContent = (ivNow >= 0 ? '+' : '') + ivNow.toFixed(2);
+      }
+    }
+
+    var rt = null;
+    if (!inspectedSourceId) {
+      for (var i = 0; i < routes.length; i++) {
+        if (routes[i].id === selectedRouteId) { rt = routes[i]; break; }
+      }
+      if (!rt && routes.length) rt = routes[0];
+    }
 
     var lfo = null;
     var color = '#36d6c8';
-    var srcId = rt ? rt.src : 'lfo1';
+    var srcId = inspectedSourceId || (rt ? rt.src : 'lfo1');
     var sm = getSourceMeta(srcId);
     color = sm.color;
     for (var j = 0; j < lfos.length; j++) {
       if (lfos[j].id === srcId) { lfo = lfos[j]; break; }
     }
 
+    var Engine = Harmony.engine;
     function evalPreview(p) {
       if (lfo) return evalWave(lfo.wave, p * lfoEffectiveRate(lfo) + (lfo.phaseOff || 0));
       if (srcId === 'tap_bitwave') return evalBitWaveTap(p, state, state ? state.playT : 0);
@@ -920,13 +1325,45 @@
       if (srcId === 'tap_phase')  return Math.sin(p * Math.PI * 2);
       if (srcId === 'tap_detune') return typeof srcValues.tap_detune === 'number' ? Math.sin(p * Math.PI * 2) * 0.5 + srcValues.tap_detune * 0.5 : Math.sin(p * Math.PI * 2);
       if (srcId === 'tap_dV')     return Math.cos(p * Math.PI * 2) * 0.7;
+      if (srcId === 'tap_barrier') {
+        var spB = samplePointAt(state, p, Engine);
+        if (spB && spB.p && spB.p.valid) {
+          var rB = Math.max(0.05, (state && state.r) || 1);
+          var mB = Math.sqrt(spB.p.x * spB.p.x + spB.p.y * spB.p.y + (spB.p.z || 0) * (spB.p.z || 0));
+          return clamp((mB - rB) / rB, -1, 1);
+        }
+        return typeof srcValues.tap_barrier === 'number' ? srcValues.tap_barrier : 0;
+      }
+      if (srcId === 'tap_quadVel') {
+        var spQ = samplePointAt(state, p, Engine);
+        if (spQ && spQ.p && spQ.pPrev && spQ.pNext && spQ.p.valid && spQ.pPrev.valid && spQ.pNext.valid && spQ.dt > 0) {
+          var qdx = (spQ.pNext.x - spQ.pPrev.x) / spQ.dt;
+          var qdy = (spQ.pNext.y - spQ.pPrev.y) / spQ.dt;
+          var qr2 = spQ.p.x * spQ.p.x + spQ.p.y * spQ.p.y;
+          var qOm = qr2 > 1e-8 ? ((spQ.p.x * qdy - spQ.p.y * qdx) / qr2) : 0;
+          return isFinite(qOm) ? clamp(Math.tanh(qOm / (Math.PI * 4)), -1, 1) : 0;
+        }
+        return typeof srcValues.tap_quadVel === 'number' ? srcValues.tap_quadVel : 0;
+      }
+      if (srcId === 'tap_collapseZ') {
+        var cpP = state && state._lastCollapseProfile;
+        if (cpP && cpP.residual && cpP.residual.length > 0) {
+          var ciP = clamp(Math.floor(p * cpP.residual.length), 0, cpP.residual.length - 1);
+          return clamp(Number(cpP.residual[ciP]) || 0, -1, 1);
+        }
+        return 0;
+      }
+      if (srcId === 'tap_specPeak' || srcId === 'tap_meshEnergy' || srcId === 'tap_meshKinetic' || srcId === 'tap_foldLock' || srcId === 'tap_domModeL' || srcId === 'tap_archDiff' || srcId === 'tap_polarity4d' || srcId === 'tap_rollSpeed' || srcId === 'tap_tankEnergy' || srcId === 'tap_itwave') {
+        var sv = typeof srcValues[srcId] === 'number' ? srcValues[srcId] : 0;
+        return sv;
+      }
       return Math.sin(p * Math.PI * 2) * 0.65;
     }
 
-    // Raw source curve (dashed)
-    ctx.strokeStyle = color + '66';
-    ctx.lineWidth = 1.2;
-    ctx.setLineDash([3, 3]);
+    // Raw source curve (solid when inspecting a tap directly, dashed when previewing a route)
+    ctx.strokeStyle = inspectedSourceId ? color : (color + '66');
+    ctx.lineWidth = inspectedSourceId ? 2 : 1.2;
+    if (!inspectedSourceId) ctx.setLineDash([3, 3]);
     ctx.beginPath();
     for (var s = 0; s <= 120; s++) {
       var p = s / 120;
@@ -1062,12 +1499,18 @@
       if (routes[i].src === src && routes[i].dst === dst) {
         routes[i].enabled = true;
         selectedRouteId = routes[i].id;
+        inspectedSourceId = null;
         renderMatrixUI();
         return routes[i];
       }
     }
     var id = 'rt-' + (routeSeq++);
-    var defaultOp = op || (src === 'tap_nibble' ? 'gate8' : (src === 'tap_phase' && dst === 'archimedesZNorm' ? 'cos' : 'linear'));
+    var defaultOp = op || (
+      src === 'tap_nibble' ? 'gate8'
+      : (src === 'tap_barrier' && dst === 'amp') ? 'resQ'
+      : (src === 'tap_phase' && dst === 'archimedesZNorm') ? 'cos'
+      : 'linear'
+    );
     var rt = {
       id: id,
       src: src,
@@ -1078,6 +1521,7 @@
     };
     routes.push(rt);
     selectedRouteId = id;
+    inspectedSourceId = null;
     renderMatrixUI();
     return rt;
   }
@@ -1181,6 +1625,87 @@
         { id: 'rt-' + (routeSeq++), src: 'tap_bitwave', dst: 'phaseDeg',       op: 'linear', depth: 0.40, enabled: true }
       ];
       selectedRouteId = routes[0].id;
+      inspectedSourceId = null;
+      if (typeof document !== 'undefined') renderSourcesUI();
+    } else if (presetName === 'barrierQ') {
+      routes = [
+        { id: 'rt-' + (routeSeq++), src: 'tap_barrier',  dst: 'amp',    op: 'resQ',   depth: 0.35, enabled: true },
+        { id: 'rt-' + (routeSeq++), src: 'tap_specPeak', dst: 'f',      op: 'linear', depth: 0.25, enabled: true },
+        { id: 'rt-' + (routeSeq++), src: 'tap_quadVel',  dst: 'orderN', op: 'qPrime', depth: 0.45, enabled: true }
+      ];
+      selectedRouteId = routes[0].id;
+      inspectedSourceId = null;
+      if (typeof document !== 'undefined') renderSourcesUI();
+    } else if (presetName === 'kleinOrbit') {
+      if (lfos[0]) lfos[0].clef = -1;
+      if (st) {
+        st.kleinMorph = 1.5;
+        baseValues.kleinMorph = 1.5;
+        if (typeof document !== 'undefined') {
+          var kmEl = document.getElementById('kleinMorphSlider');
+          if (kmEl) kmEl.value = '1.5';
+        }
+      }
+      routes = [
+        { id: 'rt-' + (routeSeq++), src: 'lfo1',       dst: 'kleinMorph', op: 'linear', depth: 1.00, enabled: true },
+        { id: 'rt-' + (routeSeq++), src: 'lfo2',       dst: 'phaseDeg',   op: 'sin',    depth: 0.35, enabled: true }
+      ];
+      selectedRouteId = routes[0].id;
+      inspectedSourceId = null;
+      if (typeof document !== 'undefined') renderSourcesUI();
+    } else if (presetName === 'kleinClefs') {
+      if (lfos[0]) lfos[0].clef = -1;
+      if (lfos[1]) lfos[1].clef = -1;
+      if (st) {
+        st.kleinMorph = 1.5;
+        baseValues.kleinMorph = 1.5;
+        st.kleinCosMorph = 1.5;
+        baseValues.kleinCosMorph = 1.5;
+        if (typeof document !== 'undefined') {
+          var kmEl2 = document.getElementById('kleinMorphSlider');
+          if (kmEl2) kmEl2.value = '1.5';
+          var kcEl2 = document.getElementById('kleinCosSlider');
+          if (kcEl2) kcEl2.value = '1.5';
+        }
+      }
+      routes = [
+        { id: 'rt-' + (routeSeq++), src: 'lfo1', dst: 'kleinMorph',    op: 'linear', depth: 1.00, enabled: true },
+        { id: 'rt-' + (routeSeq++), src: 'lfo2', dst: 'kleinCosMorph', op: 'cos',    depth: 1.00, enabled: true }
+      ];
+      selectedRouteId = routes[0].id;
+      inspectedSourceId = null;
+      if (typeof document !== 'undefined') renderSourcesUI();
+    } else if (presetName === 'pdeFold') {
+      if (lfos[0]) { lfos[0].wave = 'sine'; lfos[0].ratio = 1; lfos[0].clef = 0; }
+      if (lfos[1]) { lfos[1].wave = 'tri';  lfos[1].ratio = 1; lfos[1].clef = 0; }
+      if (lfos[2]) { lfos[2].wave = 'sine'; lfos[2].ratio = 2; lfos[2].clef = 0; }
+      baseValues.foldCoupling = 0.0;
+      baseValues.conductiveModeBlend = 0.45;
+      baseValues.meshExcite = 0.0;
+      baseValues.tankExcite = 0.0;
+      if (st) {
+        if (st.toggles) st.toggles.conductiveMesh = true;
+        st.foldCoupling = 0.0;
+        st.conductiveModeBlend = 0.45;
+        st.meshExcite = 0.0;
+        st.tankExcite = 0.0;
+        if (typeof document !== 'undefined') {
+          var cb = document.getElementById('conductiveMeshBar');
+          if (cb) cb.hidden = false;
+          var hb = document.querySelector('.hud-pill[data-toggle="conductiveMesh"]');
+          if (hb) hb.classList.add('active');
+          var cmS = document.getElementById('condModeSlider');
+          if (cmS) cmS.value = '0.45';
+        }
+      }
+      routes = [
+        { id: 'rt-' + (routeSeq++), src: 'lfo1',           dst: 'foldCoupling',        op: 'linear', depth: 0.85, enabled: true },
+        { id: 'rt-' + (routeSeq++), src: 'lfo2',           dst: 'conductiveModeBlend', op: 'linear', depth: 0.90, enabled: true },
+        { id: 'rt-' + (routeSeq++), src: 'lfo3',           dst: 'meshExcite',          op: 'gate8',  depth: 0.70, enabled: true },
+        { id: 'rt-' + (routeSeq++), src: 'tap_meshEnergy', dst: 'tankExcite',          op: 'linear', depth: 0.65, enabled: true }
+      ];
+      selectedRouteId = routes[0].id;
+      inspectedSourceId = null;
       if (typeof document !== 'undefined') renderSourcesUI();
     }
 

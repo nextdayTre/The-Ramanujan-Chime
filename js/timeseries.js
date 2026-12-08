@@ -117,31 +117,74 @@
     }
 
     if (points && points.length > 1) {
+      var cp = state._lastCollapseProfile;
       var step = Math.max(1, Math.floor(points.length / 900));
       var xs = [], ys = [], negYs = [];
       for (var i = 0; i < points.length; i += step) {
         var p = points[i];
-        xs.push(p.valid ? p.x : NaN);
-        ys.push(p.valid ? p.y : NaN);
-        negYs.push(p.valid ? -p.y : NaN);
+        // When dual-quadrature collapse is active, show preserved Cosine (I) in white & Sine (Q) in cyan
+        var xVal = (cp && p.i !== undefined) ? p.i : p.x;
+        var yVal = (cp && p.q !== undefined) ? p.q : p.y;
+        xs.push(p.valid ? xVal : NaN);
+        ys.push(p.valid ? yVal : NaN);
+        negYs.push(p.valid ? -yVal : NaN);
       }
+      var kv = (Harmony.engine && Harmony.engine.kleinV4State)
+        ? Harmony.engine.kleinV4State(state.kleinMorph, state.twinMode || 'both')
+        : null;
       var mode = state.twinMode || 'both';
-      if (mode === 'conjugate' || mode === 'both') {
-        drawLine(g, negYs, w, h, 'rgba(255,176,77,0.62)', 1.2, [3, 3]);
-      } else if (mode === 'antipodal') {
-        drawLine(g, negYs, w, h, 'rgba(255,92,168,0.62)', 1.2, [3, 3]);
+      var showConj = kv ? kv.showConj : (mode === 'conjugate' || mode === 'both');
+      var showAnti = kv ? kv.showAnti : (mode === 'antipodal' || mode === 'both');
+      if (showConj) {
+        var cScale = kv ? kv.conjYScale : -1;
+        var cAlpha = (0.62 * (kv ? kv.conjWeight : 1)).toFixed(3);
+        var conjYs = (cScale === -1) ? negYs : ys.map(function (v) { return isNaN(v) ? NaN : v * cScale; });
+        drawLine(g, conjYs, w, h, 'rgba(255,176,77,' + cAlpha + ')', 1.2, [3, 3]);
       }
+      if (showAnti && (!showConj || (kv && kv.antiScale !== kv.conjYScale))) {
+        var aScale = kv ? kv.antiScale : -1;
+        var aAlpha = (0.62 * (kv ? kv.antiWeight : 1)).toFixed(3);
+        var antiYs = (aScale === -1) ? negYs : ys.map(function (v) { return isNaN(v) ? NaN : v * aScale; });
+        drawLine(g, antiYs, w, h, 'rgba(255,92,168,' + aAlpha + ')', 1.2, [3, 3]);
+      }
+      // Klein_State mod Cosine (+90° clef: x(t) cosine branch under Klein V4)
+      var kcTs = (Harmony.engine && Harmony.engine.kleinCosineState && (state.kleinCosMorph || 0) > 0.01)
+        ? Harmony.engine.kleinCosineState(state.kleinCosMorph, state.orderN, state.n)
+        : null;
+      if (kcTs && kcTs.showConj) {
+        var kcYs = xs.map(function (v) { return isNaN(v) ? NaN : v * kcTs.conjYScale; });
+        drawLine(g, kcYs, w, h, 'rgba(56,189,248,' + (0.58 * kcTs.conjWeight).toFixed(3) + ')', 1.15, [2, 3]);
+      }
+      if (kcTs && kcTs.showAnti) {
+        var kaYs = xs.map(function (v) { return isNaN(v) ? NaN : v * kcTs.antiScale; });
+        drawLine(g, kaYs, w, h, 'rgba(167,139,250,' + (0.55 * kcTs.antiWeight).toFixed(3) + ')', 1.15, [4, 2]);
+      }
+      if (cp && cp.residual && cp.residual.length > 1) {
+        var resArr = new Array(cp.residual.length);
+        for (var ri = 0; ri < cp.residual.length; ri++) resArr[ri] = cp.residual[ri] * state.r;
+        drawLine(g, resArr, w, h, 'rgba(74,242,138,0.52)', 1.05, [2, 3]);
+      }
+      var b4dTs = (typeof state.phase4dDeg === 'number' && isFinite(state.phase4dDeg)) ? state.phase4dDeg : 0;
+      var p4Ts = (Math.abs(b4dTs) > 0.5 && Harmony.engine && Harmony.engine.phase4dColor)
+        ? Harmony.engine.phase4dColor(b4dTs) : null;
       drawLine(g, xs, w, h, 'rgba(255,255,255,0.78)', 1.35);
-      drawLine(g, ys, w, h, 'rgba(77,243,221,0.95)', 1.65);
+      drawLine(g, ys, w, h, p4Ts ? p4Ts.css : 'rgba(77,243,221,0.95)', 1.75);
     }
 
     g.restore();
 
     // Compact legend
-    var items = [
-      ['#4df3dd', 'y(t) / f(x)'],
-      ['#ffffff', 'x(t)']
-    ];
+    var b4dLeg = (typeof state.phase4dDeg === 'number' && isFinite(state.phase4dDeg)) ? state.phase4dDeg : 0;
+    var p4Leg = (Math.abs(b4dLeg) > 0.5 && Harmony.engine && Harmony.engine.phase4dColor)
+      ? Harmony.engine.phase4dColor(b4dLeg) : null;
+    var yColHex = p4Leg ? p4Leg.css : '#4df3dd';
+    var items = state._lastCollapseProfile
+      ? [[yColHex, 'Q sin'], ['#ffffff', 'I cos'], ['#4af28a', 'Z = A−K']]
+      : [[yColHex, 'y(t) / f(x)'], ['#ffffff', 'x(t)']];
+    if (p4Leg) {
+      var bRnd = Math.round(b4dLeg);
+      items.push([p4Leg.css, '4D β=' + (bRnd > 0 ? '+' : '') + bRnd + '° ' + p4Leg.label]);
+    }
     if (state.twinMode && state.twinMode !== 'off') {
       items.push([state.twinMode === 'antipodal' ? '#ff5ca8' : '#ffb04d', 'twin (−y)']);
     }
@@ -171,7 +214,11 @@
     if (!sz) return;
     var w = sz[0], h = sz[1], dpr = sz[2];
 
-    var sig = [dirty, w, h, dpr, state.twinMode, !!state.toggles.refWaves, !!state.toggles.ghostRef, state.ghostRev || 0, (state.rIn || 0).toFixed(3)].join('|');
+    var cpSig = state._lastCollapseProfile ? (state._lastCollapseProfile.hex + '|' + (state.collapseLambda || 0).toFixed(3) + '|' + (state.attractKappa || 0).toFixed(3)) : '0';
+    var kmSig = (typeof state.kleinMorph === 'number' && isFinite(state.kleinMorph)) ? Math.round(state.kleinMorph * 100) : -1;
+    var kcmSig = (typeof state.kleinCosMorph === 'number' && isFinite(state.kleinCosMorph)) ? Math.round(state.kleinCosMorph * 100) : 0;
+    var p4dSig = (typeof state.phase4dDeg === 'number' && isFinite(state.phase4dDeg)) ? Math.round(state.phase4dDeg * 10) : 0;
+    var sig = [dirty, w, h, dpr, state.twinMode, kmSig, kcmSig, p4dSig, !!state.toggles.refWaves, !!state.toggles.ghostRef, state.ghostRev || 0, (state.rIn || 0).toFixed(3), cpSig].join('|');
     if (sig !== lastSig) {
       lastSig = sig;
       renderStatic(state, points, w, h, dpr);
@@ -190,8 +237,10 @@
 
       var ph = Harmony.engine.playhead(state, points, playT);
       if (ph.point) {
-        var pyY = cy - (ph.point.y / halfRange) * halfH;
-        var pyX = cy - (ph.point.x / halfRange) * halfH;
+        var phX = (state._lastCollapseProfile && ph.point.i !== undefined) ? ph.point.i : ph.point.x;
+        var phY = (state._lastCollapseProfile && ph.point.q !== undefined) ? ph.point.q : ph.point.y;
+        var pyY = cy - (phY / halfRange) * halfH;
+        var pyX = cy - (phX / halfRange) * halfH;
         if (isFinite(pyX)) {
           ctx.fillStyle = '#ffffff';
           ctx.beginPath(); ctx.arc(px, pyX, 2.6, 0, Math.PI * 2); ctx.fill();

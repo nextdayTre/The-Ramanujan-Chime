@@ -706,6 +706,31 @@ test('Stage 5C: conductiveMeshFrame couples 25-band Y_l^m + eta^l transfer into 
   // Static freeze (step: false) does not advance Graph Laplacian step count
   const fStatic = Engine.conductiveMeshFrame(graph, st, 0.25, { step: false, spectrum: f1.spectrum });
   assert.equal(fStatic.metrics.steps, 1);
+
+  // Hold / Sculpt -> Release Snap-Back + Plasma-Orb glassHeat + custom viscosity/coupling
+  const g2 = Engine.createSphericalWireframeGraph({ subdivisions: 2 });
+  const stHold = Object.assign({}, st, {
+    conductiveHold: true,
+    conductiveViscosity: 0.012,
+    conductiveCoupling: 0.0,
+    conductiveBoundary: 'wavefold'
+  });
+  g2.injectDirection(1, 0, 0, 1.6, 0.32);
+  g2.injectDirection(0, 1, 0, 1.6, 0.32);
+  const fHold = Engine.conductiveMeshFrame(g2, stHold, 0.25);
+  assert.equal(fHold.hold, true);
+  assert.equal(fHold.metrics.steps, 0, 'conductiveHold freezes PDE so pings stack static potential');
+  assert.equal(fHold.kineticNorm, 0, 'held sculpted mesh has zero kinetic release energy');
+  assert.ok(fHold.potentialNorm > 0.5 && fHold.glassHeat > 0.2, 'held sculpted mesh charges glassHeat via potential tension');
+  assert.equal(fHold.coupling, 0, 'supports zero strut coupling decoupling');
+  assert.ok(Math.abs(fHold.viscosity - 0.012) < 1e-5, 'honors state.conductiveViscosity');
+
+  // Release Hold -> kinetic snap-back spikes immediately!
+  stHold.conductiveHold = false;
+  const fRel = Engine.conductiveMeshFrame(g2, stHold, 0.25);
+  assert.equal(fRel.metrics.steps, 1, 'releasing hold advances PDE step');
+  assert.ok(fRel.kineticNorm > 0.2 && fRel.metrics.kineticEnergy > 0, 'releasing sculpted tension triggers kinetic snap-back spike');
+  assert.ok(fRel.glassHeat > 0 && fRel.glassHeat <= 1, 'glassHeat remains smoothly bounded in [0, 1]');
 });
 
 test('Stage 5D (§5.8): throatCalculus verifies Napkin-Ring seed, Ellis Lock-V hyperbola, dV/V FD & -3 dB area peak', () => {

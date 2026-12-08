@@ -382,3 +382,281 @@ test('Stage 5A: Collapse λ and Attract κ are routable ModMatrix targets with b
   ModMatrix.setLfoClef('lfo1', 0);
   ModMatrix.clearRoutes();
 });
+
+test('Free-Compute Vantage Taps & Resonant Q Bell operator observe 1·Scopes, Collapse, Floor WT, Mesh & Tank without mutating idle state', () => {
+  const formulas = { x: 'r*cos(TAU*f*t+phase)', y: 'r*sin(TAU*f*t+phase)', z: '0' };
+  const baseState = {
+    r: 1.0, rIn: 0.45, archimedesZNorm: 0, orderN: 19, phaseRad: 0,
+    f: 1.0, amp: 1.4, K: 6, a: 0.5, b: 3, n: 3, m: 2, k: 1,
+    collapseLambda: 0.5, attractKappa: 0.2,
+    lockVolume: false, lockedR0: Engine.cbrt(1 - 0.45 ** 3), archimedesAuto: true,
+    toggles: { animate: false, strobeN: false },
+    formulas,
+    points: Engine.sample({ r: 1.0, rIn: 0.45, amp: 1.4, f: 1.0, n: 3, m: 2, k: 1, K: 6, orderN: 19, a: 0.5, b: 3, phaseRad: 0, formulas }, 256).points,
+    _lastFloorInfo: { mode: 'spectrogram', peakFreqHz: 1960, peakMag: 0.85, bwRms: 0.5 },
+    _lastConductiveInfo: { metrics: { dirichletEnergy: 2.0, kineticEnergy: 0.4 } },
+    _lastTankInfo: { metrics: { peakVel: 0.35, totalEnergy: 0.8 } }
+  };
+
+  // 1. All 7 new free-compute vantage taps & conductive mesh targets are registered
+  const tapIds = new Set(ModMatrix.TAPS.map(t => t.id));
+  for (const id of ['tap_barrier', 'tap_quadVel', 'tap_collapseZ', 'tap_specPeak', 'tap_meshEnergy', 'tap_meshKinetic', 'tap_tankEnergy']) {
+    assert.ok(tapIds.has(id), `${id} should be registered in ModMatrix.TAPS`);
+  }
+  assert.ok(ModMatrix.TARGETS.conductiveViscosity, 'conductiveViscosity target registered');
+  assert.ok(ModMatrix.TARGETS.conductiveCoupling, 'conductiveCoupling target registered');
+
+  // 2. Idle evaluation (0 routes) populates read-only tap telemetry without mutating state
+  ModMatrix.clearRoutes();
+  ModMatrix.captureBase(baseState);
+  const idleRes = ModMatrix.evaluate(baseState, 0.25, 0);
+  assert.equal(idleRes.active, false);
+  assert.equal(baseState.amp, 1.4, 'idle evaluate must not mutate amp');
+  const sv = ModMatrix.getSourceValues();
+  assert.ok(Math.abs(sv.tap_barrier - 0.4) < 0.02, `tap_barrier should report (+0.40) for amp=1.4 over R=1.0, got ${sv.tap_barrier}`);
+  assert.ok(sv.tap_quadVel > 0.35 && sv.tap_quadVel <= 1.0, `tap_quadVel should report positive CCW angular rate, got ${sv.tap_quadVel}`);
+  assert.ok(sv.tap_specPeak > 0.3 && sv.tap_specPeak <= 1.0, `tap_specPeak at 1960 Hz should sit in upper log range, got ${sv.tap_specPeak}`);
+  assert.ok(sv.tap_meshEnergy > 0.2 && sv.tap_meshEnergy <= 1.0, `tap_meshEnergy should reflect nonzero u^T L u potential, got ${sv.tap_meshEnergy}`);
+  assert.ok(sv.tap_meshKinetic > 0.2 && sv.tap_meshKinetic <= 1.0, `tap_meshKinetic should reflect nonzero kinetic velocity, got ${sv.tap_meshKinetic}`);
+  assert.ok(sv.tap_tankEnergy > 0.5 && sv.tap_tankEnergy <= 1.0, `tap_tankEnergy should reflect nonzero tank velocity, got ${sv.tap_tankEnergy}`);
+
+  // 2b. Verify Hold vs Release Potential/Kinetic separation + routing onto conductiveViscosity & conductiveCoupling
+  baseState._lastConductiveInfo = { metrics: { dirichletEnergy: 40.0, kineticEnergy: 0.0 } };
+  ModMatrix.evaluate(baseState, 0.25, 0);
+  const svHold = ModMatrix.getSourceValues();
+  assert.ok(svHold.tap_meshEnergy > 0.95 && svHold.tap_meshKinetic === 0, 'Hold state reports high potential tension and zero kinetic energy');
+
+  baseState.conductiveViscosity = 0.028;
+  baseState.conductiveCoupling = 0.09;
+  ModMatrix.captureBase(baseState);
+  ModMatrix.addRoute('tap_meshEnergy', 'conductiveViscosity', 'linear', 0.5);
+  ModMatrix.addRoute('tap_barrier', 'conductiveCoupling', 'linear', 0.5);
+  ModMatrix.evaluate(baseState, 0.25, 0);
+  assert.ok(baseState.conductiveViscosity > 0.028, 'tap_meshEnergy modulates conductiveViscosity');
+  assert.ok(baseState.conductiveCoupling > 0.09, 'tap_barrier modulates conductiveCoupling');
+  ModMatrix.clearRoutes();
+  ModMatrix.evaluate(baseState, 0.25, 0);
+  assert.ok(Math.abs(baseState.conductiveViscosity - 0.028) < 1e-6, 'restores base conductiveViscosity');
+  assert.ok(Math.abs(baseState.conductiveCoupling - 0.09) < 1e-6, 'restores base conductiveCoupling');
+
+  // 3. Resonant Q Bell operator peaks at 1.0 on x=0 and sharpens as hollow shell eta -> 0.75
+  assert.equal(ModMatrix.applyOperator('resQ', 0, { eta: 0.45 }), 1);
+  const broad = ModMatrix.applyOperator('resQ', 0.2, { eta: 0.0 });
+  const sharp = ModMatrix.applyOperator('resQ', 0.2, { eta: 0.75 });
+  assert.ok(broad > sharp && sharp > 0, `Higher shell eta (Q=4) must narrow bell compared to solid ball (Q=1): broad=${broad}, sharp=${sharp}`);
+
+  // 4. Barrier Q preset routes tap_barrier -> amp (resQ), tap_specPeak -> f, tap_quadVel -> orderN (qPrime) and restores cleanly
+  ModMatrix.applyPreset('barrierQ');
+  const activeRes = ModMatrix.evaluate(baseState, 0.25, 0);
+  assert.equal(activeRes.active, true);
+  assert.ok(baseState.amp > 1.4, 'barrierQ positive resQ depth boosts amp near barrier resonance');
+  assert.ok(baseState.f > 1.0, 'barrierQ specPeak nudges Freq f upward at 1960 Hz');
+  assert.equal(Engine.isPrimeInt(baseState.orderN), true, 'barrierQ keeps Order N strictly prime');
+
+  ModMatrix.clearRoutes();
+  ModMatrix.evaluate(baseState, 0.25, 0);
+  assert.ok(Math.abs(baseState.amp - 1.4) < 1e-6, 'clearing barrierQ restores exact base amp');
+  assert.ok(Math.abs(baseState.f - 1.0) < 1e-6, 'clearing barrierQ restores exact base f');
+  assert.equal(baseState.orderN, 19, 'clearing barrierQ restores exact base orderN');
+
+  // 5. tap_itwave vantage tap: registered, 0 when idle, responsive to live _lastItWaveFrame, routable to Freq f & Phase φ
+  assert.ok(tapIds.has('tap_itwave'), 'tap_itwave should be registered in ModMatrix.TAPS');
+  baseState._lastItWaveFrame = null;
+  ModMatrix.evaluate(baseState, 0.25, 0);
+  assert.equal(ModMatrix.getSourceValues().tap_itwave, 0, 'tap_itwave reports 0 when no ItWave frame is active');
+
+  baseState._lastItWaveFrame = {
+    fMin: 16.35,
+    fMax: 8000,
+    peakFreqHz: 2400,
+    rms: 0.42,
+    scanFrac: 0.0,
+    activeColMag: new Float32Array([0.1, 0.4, 0.7, 0.5])
+  };
+  ModMatrix.captureBase(baseState);
+  ModMatrix.addRoute('tap_itwave', 'f', 'linear', 0.5);
+  ModMatrix.addRoute('tap_itwave', 'phaseDeg', 'linear', 0.5);
+  ModMatrix.evaluate(baseState, 0.25, 0);
+  const iwTapVal = ModMatrix.getSourceValues().tap_itwave;
+  assert.ok(iwTapVal > 0.2 && iwTapVal <= 1.0, `tap_itwave should reflect active high-centroid STFT frame, got ${iwTapVal}`);
+  assert.ok(baseState.f > 1.0, 'tap_itwave modulates Freq f');
+  assert.ok(baseState.phaseRad > 0, 'tap_itwave modulates Phase φ');
+
+  ModMatrix.clearRoutes();
+  ModMatrix.evaluate(baseState, 0.25, 0);
+  assert.ok(Math.abs(baseState.f - 1.0) < 1e-6, 'clearing tap_itwave route restores base f');
+  assert.ok(Math.abs(baseState.phaseRad) < 1e-6, 'clearing tap_itwave route restores base phaseRad');
+});
+
+test('Klein V4 continuous dial & ModMatrix LFO routing (kleinMorph)', () => {
+  // 1. Exact cardinal detents match Off / -P / P̄ / Both
+  const k0 = Engine.kleinV4State(0);
+  const k1 = Engine.kleinV4State(1);
+  const k2 = Engine.kleinV4State(2);
+  const k3 = Engine.kleinV4State(3);
+  assert.equal(k0.mode, 'off');
+  assert.equal(k0.antiWeight, 0);
+  assert.equal(k0.conjWeight, 0);
+  assert.equal(k1.mode, 'antipodal');
+  assert.equal(k1.antiWeight, 1);
+  assert.equal(k1.conjWeight, 0);
+  assert.equal(k1.antiScale, -1);
+  assert.equal(k2.mode, 'conjugate');
+  assert.equal(k2.antiWeight, 0);
+  assert.equal(k2.conjWeight, 1);
+  assert.equal(k2.conjYScale, -1);
+  assert.equal(k3.mode, 'both');
+  assert.equal(k3.antiWeight, 1);
+  assert.equal(k3.conjWeight, 1);
+  assert.equal(k3.antiScale, -1);
+  assert.equal(k3.conjYScale, -1);
+
+  // 2. Midpoints: origin null at 0.5 / 2.5, Parseval quadrature + Real Trace fold at 1.5
+  const kHalf = Engine.kleinV4State(0.5);
+  assert.equal(kHalf.antiScale, 0, 'k=0.5 collapses antipodal twin through exact origin null');
+  const kMid = Engine.kleinV4State(1.5);
+  assert.ok(Math.abs(kMid.antiWeight * kMid.antiWeight + kMid.conjWeight * kMid.conjWeight - 1) < 1e-5, 'Parseval quadrature holds on [1,2]');
+  assert.equal(kMid.conjYScale, 0, 'k=1.5 folds conjugate twin onto Real Trace y=0');
+  const pt = { x: Math.fround(0.6), y: Math.fround(0.8), z: Math.fround(-0.2) };
+  const twMid = Engine.twinOf(pt, 'both', 1.5);
+  assert.equal(twMid.conjugate.y, 0, 'twinOf at k=1.5 lies on real plane y=0');
+  const twFull = Engine.twinOf(pt, 'both', 3);
+  const twDisc = Engine.twinOf(pt, 'both');
+  assert.deepEqual(twFull.antipodal, twDisc.antipodal, 'k=3 matches discrete antipodal bit-for-bit');
+  assert.deepEqual(twFull.conjugate, twDisc.conjugate, 'k=3 matches discrete conjugate bit-for-bit');
+
+  // 3. ModMatrix LFO -> kleinMorph sweeps across all 4 modes deterministically
+  assert.ok(ModMatrix.TARGETS.kleinMorph, 'kleinMorph is registered in ModMatrix.TARGETS');
+  const st = {
+    r: 1.0, rIn: 0.45, archimedesZNorm: 0, orderN: 19, phaseRad: 0,
+    f: 1, amp: 1, K: 6, a: 0.5, b: 3, n: 3, m: 2, k: 1,
+    twinMode: 'both', kleinMorph: 1.5,
+    lockVolume: false, lockedR0: Engine.cbrt(1 - 0.45 ** 3), archimedesAuto: false,
+    toggles: { animate: false, strobeN: false, syzygy: true }
+  };
+  ModMatrix.clearRoutes();
+  ModMatrix.setLfoClef('lfo1', 0);
+  ModMatrix.captureBase(st);
+  ModMatrix.addRoute('lfo1', 'kleinMorph', 'linear', 1.0);
+  const seenModes = new Set();
+  for (let i = 0; i < 32; i++) {
+    ModMatrix.evaluate(st, i / 32, 0);
+    seenModes.add(st.twinMode);
+  }
+  assert.equal(seenModes.has('off'), true, 'LFO sweep visits off');
+  assert.equal(seenModes.has('antipodal'), true, 'LFO sweep visits antipodal');
+  assert.equal(seenModes.has('conjugate'), true, 'LFO sweep visits conjugate');
+  assert.equal(seenModes.has('both'), true, 'LFO sweep visits both');
+
+  // 4. kleinOrbit preset activates cleanly and restores base on clear
+  ModMatrix.applyPreset('kleinOrbit');
+  assert.ok(ModMatrix.getRoutes().some(r => r.dst === 'kleinMorph'), 'kleinOrbit routes an LFO to kleinMorph');
+  ModMatrix.clearRoutes();
+  ModMatrix.evaluate(st, 0.25, 0);
+  assert.ok(Math.abs(st.kleinMorph - 1.5) < 1e-6, 'clearing routes restores base kleinMorph');
+});
+
+test('Klein_State mod Cosine (+¼T Bass Clef) & Order N mod 4 intervalic guarantees (kleinCosMorph)', () => {
+  // 1. Order N mod 4 intervalic alignment: 4|N exact lock, 2|N half lock, prime/odd interleaving
+  const kc16 = Engine.kleinCosineState(3, 16, 1);
+  assert.equal(kc16.active, true);
+  assert.equal(kc16.clefLock, true, 'N=16 (4|N) locks quarter-cycle shift onto exact Order-N vertex');
+  assert.equal(kc16.alignmentTag, '4|N LOCK');
+  assert.equal(kc16.shiftSteps, 4);
+
+  const kc14 = Engine.kleinCosineState(2, 14, 1);
+  assert.equal(kc14.halfLock, true, 'N=14 (N ≡ 2 mod 4) lands on half-step mirror');
+  assert.equal(kc14.alignmentTag, '2|N HALF');
+
+  const kc19 = Engine.kleinCosineState(1, 19, 3);
+  assert.equal(kc19.interleaved, true, 'Prime N=19 interleaves strictly between primary vertices');
+  assert.equal(kc19.alignmentTag, 'INTERLEAVE');
+
+  const kcOff = Engine.kleinCosineState(0, 19, 1);
+  assert.equal(kcOff.active, false);
+  assert.equal(kcOff.label, 'Off');
+
+  // 2. ModMatrix LFO -> kleinMorph + kleinCosMorph (kleinClefs preset) leaves R & rIn untouched!
+  assert.ok(ModMatrix.TARGETS.kleinCosMorph, 'kleinCosMorph is registered in ModMatrix.TARGETS');
+  const st = {
+    r: 1.0, rIn: 0.45, archimedesZNorm: 0, orderN: 19, phaseRad: 0,
+    f: 1, amp: 1, K: 6, a: 0.5, b: 3, n: 3, m: 2, k: 1,
+    twinMode: 'both', kleinMorph: 1.5, kleinCosMorph: 0,
+    lockVolume: false, lockedR0: Engine.cbrt(1 - 0.45 ** 3), archimedesAuto: false,
+    toggles: { animate: false, strobeN: false, syzygy: true }
+  };
+  ModMatrix.clearRoutes();
+  ModMatrix.captureBase(st);
+  ModMatrix.applyPreset('kleinClefs');
+  assert.ok(ModMatrix.getRoutes().some(r => r.dst === 'kleinMorph'), 'kleinClefs routes LFO1 -> kleinMorph');
+  assert.ok(ModMatrix.getRoutes().some(r => r.dst === 'kleinCosMorph'), 'kleinClefs routes LFO2 -> kleinCosMorph');
+
+  const seenCosLabels = new Set();
+  for (let i = 0; i < 64; i++) {
+    ModMatrix.evaluate(st, i / 32, 0);
+    assert.equal(st.r, 1.0, 'kleinClefs never mutates Outer R');
+    assert.equal(st.rIn, 0.45, 'kleinClefs never mutates Cavity r');
+    seenCosLabels.add(Engine.kleinCosineState(st.kleinCosMorph, st.orderN, st.n).mode);
+  }
+  assert.ok(seenCosLabels.size >= 3, 'LFO sweeps kleinCosMorph across multiple Klein V4 quadrants');
+  ModMatrix.clearRoutes();
+});
+
+test('Archimedes Slice Spectrogram & Differential Frequency Analysis (archimedesSliceSpec)', () => {
+  const rows = 16, cols = 24;
+  const plane = new Float32Array(rows * cols);
+  for (let p = 0; p < rows; p++) {
+    for (let c = 0; c < cols; c++) {
+      plane[p * cols + c] = Math.fround(0.5 + 0.5 * Math.sin((p + 1) * 0.4 + c * 0.25));
+    }
+  }
+  const specFrame = { rows, cols, plane };
+  const baseSt = {
+    r: 1.0, rIn: 0.45, orderN: 19, K: 6, phaseRad: 0,
+    archimedesAuto: false, archimedesZNorm: 0, helicalTurbine: false,
+    archSpecMode: 'null',
+    toggles: { resonanceMode: true, archSpec: true }
+  };
+
+  // 1. Exact -Infinity dB differential null at z=0, hAng=0 (clean/blank identity cancels identically!)
+  const resNull0 = Engine.archimedesSliceSpec(baseSt, 0, specFrame, { mode: 'null' });
+  assert.equal(resNull0.alpha, 1, 'axial coupling alpha(0) === 1 at z=0');
+  assert.equal(resNull0.proportion, 1, 'proportion p(0) === 1 at z=0');
+  assert.equal(resNull0.outRms, 0, 'matching Archimedes & Cartesian slices cancel to exact 0 RMS at z=0');
+  assert.equal(resNull0.nullDb, -Infinity, 'exact -Infinity dB null at z=0');
+
+  // 2. Sweeping off z=0 reveals non-zero differential derivative residual
+  const offSt = Object.assign({}, baseSt, { archimedesZNorm: 0.55 });
+  const resNullOff = Engine.archimedesSliceSpec(offSt, 0, specFrame, { mode: 'null' });
+  assert.ok(resNullOff.alpha < 0.5 && resNullOff.alpha > 0, 'axial coupling decays smoothly off equator');
+  assert.ok(resNullOff.outRms > 0.1, 'non-zero differential derivative residual appears off z=0');
+
+  // 3. Constructive Sum (+) boosts energy at z=0
+  const resSum0 = Engine.archimedesSliceSpec(baseSt, 0, specFrame, { mode: 'sum' });
+  assert.ok(resSum0.outRms > resSum0.cartRms * 1.25, 'Constructive Sum boosts RMS on crossing');
+
+  // 4. Quadrature Modulation (x) modulates amplitude cleanly without NaN or blowup
+  const resMod0 = Engine.archimedesSliceSpec(baseSt, 0, specFrame, { mode: 'mod', helixAngleRad: 0.7 });
+  assert.ok(resMod0.outRms > 0 && resMod0.outRms <= resMod0.cartRms, 'Ring/quadrature modulation stays bounded');
+
+  // 5. Zero-FFT analytic fallback works when no ItWave audio frame is loaded
+  const resAnalytic = Engine.archimedesSliceSpec(baseSt, 0, null, { mode: 'null', rows: 16, cols: 24 });
+  assert.equal(resAnalytic.outRms, 0, 'Analytic seed-expression plane also nulls identically at z=0');
+  assert.ok(resAnalytic.cartRms > 0.2, 'Analytic seed-expression plane has non-trivial spectral energy');
+
+  // 6. Gestalt Monad Score accounts for both Klein cos and Archimedes Slice Spec
+  const monad = Engine.gestaltMonadScore({
+    r: 1.0, rIn: 0.45, orderN: 16, K: 6, phaseRad: 0,
+    twinMode: 'both', kleinMorph: 2, kleinCosMorph: 3,
+    archimedesAuto: false, archimedesZNorm: 0, archSpecMode: 'null',
+    toggles: { resonanceMode: true, archSpec: true }
+  }, { playT: 0, itwaveFrame: specFrame });
+  assert.ok(monad.archSpec && monad.archSpec.nullDb === -Infinity, 'Monad exposes live archSpec exact null');
+  assert.ok(monad.kleinCos && monad.kleinCos.alignmentTag === '4|N LOCK', 'Monad exposes live kleinCos alignment');
+  const v3Key = monad.keys.find(k => k.id === 'V3');
+  const conjKey = monad.keys.find(k => k.id === 'conj');
+  assert.equal(v3Key.parts.hasArchSpec, true, 'V3 key reflects active Archimedes Slice Spec');
+  assert.equal(v3Key.parts.archDb, '−∞dB', 'V3 key reports exact −∞dB differential null');
+  assert.equal(conjKey.parts.hasKleinCos, true, 'Conjugate key reflects active Klein cos clef');
+  assert.equal(conjKey.parts.alignmentTag, '4|N LOCK', 'Conjugate key carries Order N mod 4 alignment tag');
+});

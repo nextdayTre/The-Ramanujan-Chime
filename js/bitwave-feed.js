@@ -1001,21 +1001,39 @@
     };
   }
 
-  function broadcastOut(hexStr, meta) {
-    if (!bcChannel || !hexStr) return false;
-    try {
-      var clean = String(hexStr).replace(/^0[xX]/, '').toUpperCase();
-      bcChannel.postMessage({
+  function broadcastOut(hexOrPacket, meta) {
+    if (!hexOrPacket) return false;
+    var payload;
+    if (typeof hexOrPacket === 'object' && hexOrPacket.schema === 'chime-triad/1') {
+      payload = meta ? Object.assign({}, hexOrPacket, { meta: meta }) : hexOrPacket;
+    } else {
+      var clean = String(hexOrPacket).replace(/^0[xX]/, '').toUpperCase();
+      payload = {
         type: 'bitwave-chime-out',
         source: 'ramanujan-chime',
         hex: clean,
         width: clean.length * 4,
         meta: meta || null
-      });
+      };
+    }
+    if (!bcChannel) return false;
+    try {
+      bcChannel.postMessage(payload);
       return true;
     } catch (e) {
       return false;
     }
+  }
+
+  function broadcastState(state, opts) {
+    var Engine = Harmony.engine || null;
+    if (!Engine && typeof require === 'function') {
+      try { Engine = require('./engine.js').engine; } catch (e) { /* optional */ }
+    }
+    if (!Engine || typeof Engine.buildTriadPacket !== 'function') return { ok: false, sent: false, packet: null };
+    var packet = Engine.buildTriadPacket(state || {}, opts || {});
+    var sent = broadcastOut(packet, opts && opts.meta ? opts.meta : null);
+    return { ok: true, sent: sent, packet: packet };
   }
 
   var api = {
@@ -1025,6 +1043,7 @@
     parseInput: parseInput,
     ingest: ingest,
     broadcastOut: broadcastOut,
+    broadcastState: broadcastState,
     loadPreset: loadPreset,
     clear: clear,
     isActive: function () { return active; },

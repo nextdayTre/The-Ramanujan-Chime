@@ -13,8 +13,10 @@
 
   var renderer, scene, camera, controls, container, resizeObs;
   var sphereGroup, sliceGroup, strobeGroup, fourBitGroup, quadrayGroup, resonanceGroup, gridHelper, axesHelper;
-  var curveLine, antipodalLine, conjugateLine, realTraceLine, ghostLine;
+  var curveLine, antipodalLine, conjugateLine, realTraceLine, ghostLine, foldGhostLine;
+  var cosAntiLine, cosConjLine;
   var marker, antipodalMarker, conjugateMarker, realTraceMarker, magTargetRing;
+  var cosAntiMarker, cosConjMarker;
   var vectorLine, conjugateChordLine;
   var strobeNodeGeo, strobeMatIdent, strobeMatActive, strobeMatCoset;
   var fbLblTop1111, fbLblBot0000, fbLblBack0100, fbLblFront0010;
@@ -22,6 +24,7 @@
   var fbMerBadge8, fbMerBadge1, fbEqBadge8, fbEqBadge1;
   var fbMerChord, fbEqChord, fbBridgeLines;
   var resSliceMesh, resSliceOuterRim, resSliceInnerRim, resSliceSpokes;
+  var resSliceCv = null, resSliceCtx = null, resSliceImgData = null, resSliceTex = null, lastResSliceTexSig = '';
   var resModeOuterRing, resModeInnerRing, resModeWallRing, resHalfPowerRing;
 
   // §10 Cutaway Floor 3D Wavetable & MiniMeters 3D Spectrogram objects
@@ -33,6 +36,15 @@
   var floorSurfPos, floorSurfCol, floorWirePos, floorWireCol;
   var floorFrontPos, floorActivePos, floorEqPos, floorEqCol, floorTiltPos;
 
+  // Goal 1 & 2: ItWave 2D Spectrogram Display & Coherent Quadrature Wireframe Oscillator Mesh on z = 0
+  var itwaveSliceGroup = null;
+  var itwaveSquareMesh = null, itwaveDiscMesh = null;
+  var itwaveSliceCv = null, itwaveSliceCtx = null, itwaveSliceImgData = null, itwaveSliceTex = null;
+  var itwaveBorderLine = null, itwaveScanLine = null, itwaveProgBg = null, itwaveProgLine = null;
+  var WIRE_R = 26, WIRE_C = 26;
+  var itwaveWireLines = null, itwaveWirePos = null, itwaveWireCol = null;
+  var lastItWaveTexSig = '';
+
   // Stage 5C: Opt-in Graph Laplacian Conductive Icosphere Wireframe & Y_l^m Osmosis Struts
   var conductiveGroup = null;
   var conductiveGraph = null;
@@ -42,6 +54,7 @@
   var conductiveRaycaster = null;
   var cachedSHSpectrum = null;
   var cachedSHDirty = -1;
+  var trackballState = null;
 
   var lastRendered = -1;
   var lastSphereSig = '';
@@ -246,6 +259,21 @@
     );
     scene.add(realTraceLine);
 
+    // Klein_State mod Cosine (+90° quadrature clef iP = (−y, x, z)) traces
+    cosAntiLine = new THREE.LineSegments(
+      new THREE.BufferGeometry(),
+      new THREE.LineBasicMaterial({ color: 0xa78bfa, transparent: true, opacity: 0.55 })
+    );
+    cosAntiLine.visible = false;
+    scene.add(cosAntiLine);
+
+    cosConjLine = new THREE.LineSegments(
+      new THREE.BufferGeometry(),
+      new THREE.LineBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.62 })
+    );
+    cosConjLine.visible = false;
+    scene.add(cosConjLine);
+
     // VST A/B/C Reference Ghost Trajectory in soft violet
     ghostLine = new THREE.LineSegments(
       new THREE.BufferGeometry(),
@@ -253,6 +281,14 @@
     );
     ghostLine.visible = false;
     scene.add(ghostLine);
+
+    // Unwarped Ideal Orbit Ghost Reference during Two-Way Mesh <-> Trace Folding (chi != 0)
+    foldGhostLine = new THREE.LineSegments(
+      new THREE.BufferGeometry(),
+      new THREE.LineBasicMaterial({ color: 0x94a3b8, transparent: true, opacity: 0.28 })
+    );
+    foldGhostLine.visible = false;
+    scene.add(foldGhostLine);
 
     // Playhead markers
     marker = new THREE.Mesh(
@@ -279,6 +315,20 @@
     );
     scene.add(realTraceMarker);
 
+    cosAntiMarker = new THREE.Mesh(
+      new THREE.SphereGeometry(0.026, 16, 16),
+      new THREE.MeshBasicMaterial({ color: 0xa78bfa })
+    );
+    cosAntiMarker.visible = false;
+    scene.add(cosAntiMarker);
+
+    cosConjMarker = new THREE.Mesh(
+      new THREE.SphereGeometry(0.026, 16, 16),
+      new THREE.MeshBasicMaterial({ color: 0x38bdf8 })
+    );
+    cosConjMarker.visible = false;
+    scene.add(cosConjMarker);
+
     // Magnifier focus reticle ring (matches the red zoom callout in Weierstrass!)
     magTargetRing = makeCircleLoop(0.08, 36, 0xff5252, 0.95, 'xy');
     magTargetRing.visible = false;
@@ -287,7 +337,7 @@
     // Origin -> Playhead radius vector
     vectorLine = new THREE.Line(
       new THREE.BufferGeometry(),
-      new THREE.LineBasicMaterial({ color: 0xffc244 })
+      new THREE.LineBasicMaterial({ color: 0xffc244, transparent: true, opacity: 1.0 })
     );
     scene.add(vectorLine);
 
@@ -299,6 +349,7 @@
     scene.add(conjugateChordLine);
 
     initFloorWt();
+    initItWaveSlice();
 
     if (window.ResizeObserver) {
       resizeObs = new ResizeObserver(onResize);
@@ -527,9 +578,12 @@
         })));
       }
       if (showWire) {
-        sphereGroup.add(new THREE.Mesh(outerGeo, new THREE.MeshBasicMaterial({
+        var outerWireMesh = new THREE.Mesh(outerGeo, new THREE.MeshBasicMaterial({
           color: colOuterWire, wireframe: true, transparent: true, opacity: harmor ? 0.34 : 0.36
-        })));
+        }));
+        outerWireMesh.userData.vesselRole = 'outerWire';
+        outerWireMesh.userData.baseColorHex = colOuterWire;
+        sphereGroup.add(outerWireMesh);
       }
       // Inner Cavity Core Sphere (OSC B)
       if (rIn > 0.02) {
@@ -541,9 +595,12 @@
           })));
         }
         if (showWire) {
-          sphereGroup.add(new THREE.Mesh(innerGeo, new THREE.MeshBasicMaterial({
+          var innerWireMesh = new THREE.Mesh(innerGeo, new THREE.MeshBasicMaterial({
             color: colInnerWire, wireframe: true, transparent: true, opacity: harmor ? 0.48 : 0.25
-          })));
+          }));
+          innerWireMesh.userData.vesselRole = 'innerWire';
+          innerWireMesh.userData.baseColorHex = colInnerWire;
+          sphereGroup.add(innerWireMesh);
         }
       }
     } else {
@@ -558,12 +615,18 @@
       }
       if (showWire) {
         var topWireGeo = new THREE.SphereGeometry(R, 40, 18, 0, Math.PI * 2, 0, Math.PI / 2);
-        sphereGroup.add(new THREE.Mesh(topWireGeo, new THREE.MeshBasicMaterial({
+        var topCutWire = new THREE.Mesh(topWireGeo, new THREE.MeshBasicMaterial({
           color: colCutWire, wireframe: true, transparent: true, opacity: 0.24
-        })));
-        sphereGroup.add(new THREE.Mesh(botOuterGeo, new THREE.MeshBasicMaterial({
+        }));
+        topCutWire.userData.vesselRole = 'outerWire';
+        topCutWire.userData.baseColorHex = colCutWire;
+        sphereGroup.add(topCutWire);
+        var botCutWire = new THREE.Mesh(botOuterGeo, new THREE.MeshBasicMaterial({
           color: colCutWire, wireframe: true, transparent: true, opacity: 0.42
-        })));
+        }));
+        botCutWire.userData.vesselRole = 'outerWire';
+        botCutWire.userData.baseColorHex = colCutWire;
+        sphereGroup.add(botCutWire);
       }
 
       // Annular Hollow Shell Wall Cap at y = 0 (between rIn and R)
@@ -931,13 +994,33 @@
     var isTank = field.mode === 'tank';
     var harmor = !!(state.toggles && state.toggles.harmorVoid);
     var yScale = isSpec ? (R * 0.68) : (isTank ? (R * 0.42) : (R * 0.36));
+    var lamFloor = (typeof state.collapseLambda === 'number') ? Math.max(0, Math.min(1, state.collapseLambda)) : 0;
+    var muFloor = (typeof state.itwaveMorph === 'number') ? Math.max(0, Math.min(1, state.itwaveMorph)) : 0;
+    var endoFloor = (Harmony.engine && Harmony.engine.itwaveEndomorphismWeights)
+      ? Harmony.engine.itwaveEndomorphismWeights(lamFloor, muFloor)
+      : { waveGain: 1, sliceGain: 0 };
+    var zFlatFloor = lamFloor > 1e-4 ? Math.max(0.002, 1 - lamFloor) : 1;
+    var floorFade = endoFloor.waveGain * (1 - lamFloor * 0.35);
 
-    floorSurfaceMesh.material.opacity = isSpec ? 0.74 : (isTank ? 0.78 : 0.66);
-    floorWireLines.material.opacity = isSpec ? 0.38 : (isTank ? 0.48 : 0.54);
+    if (endoFloor.waveGain <= 0.02 && lamFloor > 0.85) {
+      floorWtGroup.visible = false;
+      return;
+    }
 
-    // 1. Update 3D Floor Surface vertices & vertex colors
+    floorSurfaceMesh.material.opacity = (isSpec ? 0.74 : (isTank ? 0.78 : 0.66)) * floorFade;
+    floorWireLines.material.opacity = (isSpec ? 0.38 : (isTank ? 0.48 : 0.54)) * floorFade;
+    if (floorFrontLine && floorFrontLine.material) {
+      floorFrontLine.material.transparent = true;
+      floorFrontLine.material.opacity = 0.9 * endoFloor.waveGain;
+    }
+    if (floorActiveLine && floorActiveLine.material) {
+      floorActiveLine.material.transparent = true;
+      floorActiveLine.material.opacity = 0.95 * endoFloor.waveGain;
+    }
+
+    // 1. Update 3D Floor Surface vertices & vertex colors (Z collapses smoothly with Collapse λ -> 1)
     for (var s = 0; s < S; s++) {
-      var z = field.rowZ[s];
+      var z = field.rowZ[s] * zFlatFloor;
       var halfW = field.rowHalfW[s];
       var inCav = field.rowInCavity[s] === 1;
       var row = field.rows[s];
@@ -1007,10 +1090,13 @@
     floorFrontLine.material.color.setHex(harmor ? 0x7affad : (isSpec ? 0x67e8f9 : 0xb8e8ff));
     floorFrontLine.geometry.attributes.position.needsUpdate = true;
 
-    // 4. Active Slice / 2D EQ Center Plane
-    var actZ = isSpec ? 0 : field.activeZ;
-    var actHalfW = Math.sqrt(Math.max(0.01, field.rEff * field.rEff - actZ * actZ));
+    // 4. Active Slice / 2D EQ Center Plane (hands off cleanly to 2D ItWave Spectrogram as μ -> 1)
+    var actZ = isSpec ? 0 : (field.activeZ * zFlatFloor);
+    var actHalfW = Math.sqrt(Math.max(0.01, field.rEff * field.rEff - (isSpec ? 0 : field.activeZ * field.activeZ)));
     var eqPeakScale = R * 0.78 * Math.min(1.2, field.depth + 0.25);
+    if (floorEqCurtain && floorEqCurtain.material) {
+      floorEqCurtain.material.opacity = 0.86 * endoFloor.waveGain;
+    }
 
     for (var ab = 0; ab < B; ab++) {
       var au = B > 1 ? (ab / (B - 1)) : 0.5;
@@ -1044,6 +1130,466 @@
       floorEqCurtain.geometry.attributes.color.needsUpdate = true;
       floorTiltLine.geometry.attributes.position.needsUpdate = true;
     }
+  }
+
+  // ---- Goal 1 & 2: ItWave 2D Spectrogram Display on the central z = 0 f(x) Slice ----
+  function initItWaveSlice() {
+    itwaveSliceGroup = new THREE.Group();
+    itwaveSliceGroup.visible = false;
+    itwaveSliceGroup.position.z = -0.003; // sit directly behind foreground curve on z = 0
+    scene.add(itwaveSliceGroup);
+
+    itwaveSliceCv = document.createElement('canvas');
+    itwaveSliceCv.width = 96;
+    itwaveSliceCv.height = 96;
+    itwaveSliceCtx = itwaveSliceCv.getContext('2d');
+    itwaveSliceImgData = itwaveSliceCtx.createImageData(96, 96);
+
+    itwaveSliceTex = new THREE.CanvasTexture(itwaveSliceCv);
+    itwaveSliceTex.minFilter = THREE.LinearFilter;
+    itwaveSliceTex.magFilter = THREE.LinearFilter;
+    itwaveSliceTex.generateMipmaps = false;
+
+    var mat = new THREE.MeshBasicMaterial({
+      map: itwaveSliceTex,
+      transparent: true,
+      opacity: 0.92,
+      side: THREE.DoubleSide,
+      depthWrite: false
+    });
+
+    // Inscribed square [-1, 1]^2 scaled to R * sqrt(2) / 2 so corners kiss the outer sphere rim x^2 + y^2 = R^2
+    itwaveSquareMesh = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), mat);
+    itwaveSquareMesh.renderOrder = 2;
+    itwaveSliceGroup.add(itwaveSquareMesh);
+
+    // Full circular disc fill (radius 1 scaled to R)
+    itwaveDiscMesh = new THREE.Mesh(new THREE.CircleGeometry(1, 72), mat);
+    itwaveDiscMesh.visible = false;
+    itwaveDiscMesh.renderOrder = 2;
+    itwaveSliceGroup.add(itwaveDiscMesh);
+
+    // Subtle square frame border (matching 2d_slice_display.mp4 neon-green frame)
+    var bGeo = new THREE.BufferGeometry();
+    bGeo.setAttribute('position', new THREE.Float32BufferAttribute([
+      -1, -1, 0.001,  1, -1, 0.001,
+       1, -1, 0.001,  1,  1, 0.001,
+       1,  1, 0.001, -1,  1, 0.001,
+      -1,  1, 0.001, -1, -1, 0.001
+    ], 3));
+    itwaveBorderLine = new THREE.LineSegments(bGeo, new THREE.LineBasicMaterial({
+      color: 0x4af28a, transparent: true, opacity: 0.45
+    }));
+    itwaveBorderLine.renderOrder = 3;
+    itwaveSliceGroup.add(itwaveBorderLine);
+
+    // Live vertical playhead scanline sweeping across the current ItWave slot
+    var sGeo = new THREE.BufferGeometry();
+    sGeo.setAttribute('position', new THREE.Float32BufferAttribute([
+      0, -1, 0.002,  0, 1, 0.002
+    ], 3));
+    itwaveScanLine = new THREE.Line(sGeo, new THREE.LineBasicMaterial({
+      color: 0x7affad, transparent: true, opacity: 0.55
+    }));
+    itwaveScanLine.renderOrder = 4;
+    itwaveSliceGroup.add(itwaveScanLine);
+
+    // Bottom slot progress bar (matching 2d_slice_display.mp4)
+    var pBgGeo = new THREE.BufferGeometry();
+    pBgGeo.setAttribute('position', new THREE.Float32BufferAttribute([
+      -1, -1.045, 0.002,  1, -1.045, 0.002
+    ], 3));
+    itwaveProgBg = new THREE.Line(pBgGeo, new THREE.LineBasicMaterial({
+      color: 0x1b4d3e, transparent: true, opacity: 0.65
+    }));
+    itwaveSliceGroup.add(itwaveProgBg);
+
+    var pGeo = new THREE.BufferGeometry();
+    pGeo.setAttribute('position', new THREE.Float32BufferAttribute([
+      -1, -1.045, 0.003,  -1, -1.045, 0.003
+    ], 3));
+    itwaveProgLine = new THREE.Line(pGeo, new THREE.LineBasicMaterial({
+      color: 0x4af28a, transparent: true, opacity: 0.92
+    }));
+    itwaveSliceGroup.add(itwaveProgLine);
+
+    // Coherent Quadrature Wireframe Oscillator Lattice (WIRE_R x WIRE_C horizontal + vertical segments)
+    // Driven live by the unified STFT time-window state: Sine mag + Cosine freq-gradient + Event-Cam Δ + Klein V4!
+    var segCount = WIRE_R * (WIRE_C - 1) + WIRE_C * (WIRE_R - 1);
+    itwaveWirePos = new Float32Array(segCount * 2 * 3);
+    itwaveWireCol = new Float32Array(segCount * 2 * 3);
+    var wGeo = new THREE.BufferGeometry();
+    wGeo.setAttribute('position', new THREE.BufferAttribute(itwaveWirePos, 3));
+    wGeo.setAttribute('color', new THREE.BufferAttribute(itwaveWireCol, 3));
+    itwaveWireLines = new THREE.LineSegments(wGeo, new THREE.LineBasicMaterial({
+      vertexColors: true, transparent: true, opacity: 0.85, depthWrite: false
+    }));
+    itwaveWireLines.visible = false;
+    itwaveWireLines.renderOrder = 5;
+    itwaveSliceGroup.add(itwaveWireLines);
+  }
+
+  function updateItWaveSlice(state, specFrame, morphInfo) {
+    if (!itwaveSliceGroup) return;
+    var lam = (state && typeof state.collapseLambda === 'number') ? Math.max(0, Math.min(1, state.collapseLambda)) : 0;
+    var mu = (state && typeof state.itwaveMorph === 'number') ? Math.max(0, Math.min(1, state.itwaveMorph)) : 0;
+    var endo = (morphInfo && morphInfo.endomorphism)
+      ? morphInfo.endomorphism
+      : (Harmony.engine && Harmony.engine.itwaveEndomorphismWeights
+        ? Harmony.engine.itwaveEndomorphismWeights(lam, mu)
+        : { waveGain: 1, sliceGain: 0 });
+
+    // Pure quadrature endomorphism: at μ = 0, sliceGain = 0 (zero ItWave clutter over 1D wave);
+    // at λ = 1, μ = 1, sliceGain = 1.0 (full crisp ItWave display, waveGain = 0).
+    var show = (endo.sliceGain > 0.015) && !!(specFrame && specFrame.plane && specFrame.rows && specFrame.cols);
+    itwaveSliceGroup.visible = show;
+    if (!show) return;
+
+    var R = Math.max(0.1, state.r || 1);
+    var isDisc = (state.itwaveAspect === 'disc');
+    var halfExt = isDisc ? R : (R * Math.SQRT1_2); // R/sqrt(2) inscribed square fits strictly inside x^2+y^2 <= R^2
+    itwaveSquareMesh.visible = !isDisc;
+    itwaveDiscMesh.visible = isDisc;
+    itwaveBorderLine.visible = !isDisc;
+    itwaveProgBg.visible = !isDisc;
+    itwaveProgLine.visible = !isDisc;
+    if (isDisc) {
+      itwaveDiscMesh.scale.set(R, R, 1);
+      itwaveScanLine.scale.set(1, R, 1);
+    } else {
+      itwaveSquareMesh.scale.set(halfExt, halfExt, 1);
+      itwaveBorderLine.scale.set(halfExt, halfExt, 1);
+      itwaveProgBg.scale.set(halfExt, halfExt, 1);
+      itwaveScanLine.scale.set(1, halfExt, 1);
+    }
+
+    // Quadrature amplitude sin(π/2·μ) * (0.20 + 0.80·λ)
+    itwaveSquareMesh.material.opacity = Math.min(0.98, endo.sliceGain * 0.98);
+    if (itwaveBorderLine && itwaveBorderLine.material) itwaveBorderLine.material.opacity = 0.48 * endo.sliceGain;
+    if (itwaveScanLine && itwaveScanLine.material) itwaveScanLine.material.opacity = 0.55 * endo.sliceGain;
+
+    // Live playhead scanline & bottom progress bar
+    var scanFrac = Math.max(0, Math.min(1, Number(specFrame.scanFrac || 0)));
+    var scanX = (scanFrac * 2 - 1) * halfExt;
+    itwaveScanLine.position.x = scanX;
+    itwaveScanLine.visible = specFrame.frameMode !== 'rolling';
+
+    if (!isDisc && itwaveProgLine) {
+      var pArr = itwaveProgLine.geometry.attributes.position.array;
+      pArr[0] = -halfExt; pArr[1] = -halfExt * 1.045; pArr[2] = 0.003;
+      pArr[3] = scanX;    pArr[4] = -halfExt * 1.045; pArr[5] = 0.003;
+      itwaveProgLine.geometry.attributes.position.needsUpdate = true;
+    }
+
+    // Repaint canvas texture when frame, palette, active partial count K(μ), or Klein V4 phase/twin changes
+    var pal = state.itwavePalette || 'demod';
+    var kvTex = (Harmony.engine && Harmony.engine.kleinV4State)
+      ? Harmony.engine.kleinV4State(state.kleinMorph, state.twinMode || 'off')
+      : null;
+    var twinMode = kvTex ? kvTex.mode : (state.twinMode || 'off');
+    var kmBucket = kvTex ? Math.round(kvTex.kleinMorph * 50) : 0;
+    var phBucket = (twinMode !== 'off') ? Math.round((state.phaseRad || 0) * 18) : 0;
+    var activeK = (morphInfo && morphInfo.active) ? morphInfo.activePartials : specFrame.rows;
+    var archSpecLive = (state && state.toggles && state.toggles.resonanceMode && state.toggles.archSpec && state._lastArchSpec && state._lastArchSpec.outPlane && state._lastArchSpec.rows === specFrame.rows && state._lastArchSpec.cols === specFrame.cols)
+      ? state._lastArchSpec
+      : null;
+    var archSig = archSpecLive
+      ? (archSpecLive.mode + ':' + Math.round(archSpecLive.zNorm * 40) + ':' + Math.round(archSpecLive.helixAngleRad * 12))
+      : '0';
+    var texSig = [
+      specFrame.source, specFrame.profile, specFrame.freqAxis,
+      specFrame.slotIndex, specFrame.rows, specFrame.cols,
+      pal, twinMode, kmBucket, phBucket, activeK, mu.toFixed(2), archSig,
+      specFrame.frameMode === 'rolling' ? Math.round(performance.now() / 33) : 0
+    ].join('|');
+
+    if (texSig === lastItWaveTexSig) return;
+    lastItWaveTexSig = texSig;
+
+    var P = specFrame.rows, C = specFrame.cols;
+    if (itwaveSliceCv.width !== C || itwaveSliceCv.height !== P) {
+      itwaveSliceCv.width = C;
+      itwaveSliceCv.height = P;
+      itwaveSliceImgData = itwaveSliceCtx.createImageData(C, P);
+    }
+    var data = itwaveSliceImgData.data;
+    var rowMask = (morphInfo && morphInfo.active && morphInfo.rowMask && mu < 0.995) ? morphInfo.rowMask : null;
+    var src = archSpecLive
+      ? archSpecLive.outPlane
+      : ((pal === 'event' && specFrame.deltaPlane) ? specFrame.deltaPlane : specFrame.plane);
+
+    // Klein Four-Group V4 = {P, P̄, -P, -P̄} operating continuously inside the 2D spectrogram plane
+    var klein = ((kvTex ? (kvTex.showAnti || kvTex.showConj) : (twinMode !== 'off')) && Harmony.engine && Harmony.engine.applyKleinV4ToPlane)
+      ? Harmony.engine.applyKleinV4ToPlane(src, P, C, { twinMode: twinMode, kleinMorph: state.kleinMorph, phaseRad: state.phaseRad || 0 })
+      : null;
+
+    for (var p = 0; p < P; p++) {
+      var mW = rowMask ? rowMask[p] : 1.0;
+      var yImg = P - 1 - p;
+      var rowOff = p * C;
+      var imgOff = yImg * C * 4;
+      for (var c = 0; c < C; c++) {
+        var idxSrc = rowOff + c;
+        var raw = src[idxSrc];
+        var v = rowMask ? (raw * (0.04 + 0.96 * mW)) : raw;
+        var r = 0, g = 0, b = 0, a = 0;
+        if (pal === 'color' && specFrame.colorRgba) {
+          var maskF = rowMask ? (0.04 + 0.96 * mW) : 1.0;
+          var co = idxSrc * 4;
+          r = Math.round(specFrame.colorRgba[co] * maskF);
+          g = Math.round(specFrame.colorRgba[co + 1] * maskF);
+          b = Math.round(specFrame.colorRgba[co + 2] * maskF);
+          a = Math.round(specFrame.colorRgba[co + 3] * (0.25 + 0.75 * maskF));
+        } else if (pal === 'event') {
+          if (v > 0.015) {
+            var pv = Math.min(1, v);
+            r = Math.round(pv * 48);
+            g = Math.round(pv * 245);
+            b = Math.round(pv * 255);
+            a = Math.round(Math.min(255, 25 + pv * 230));
+          } else if (v < -0.015) {
+            var nv = Math.min(1, -v);
+            r = Math.round(nv * 255);
+            g = Math.round(nv * 134);
+            b = Math.round(nv * 30);
+            a = Math.round(Math.min(255, 25 + nv * 230));
+          } else {
+            r = 2; g = 6; b = 10; a = 90;
+          }
+        } else if (pal === 'spectrum') {
+          var sv = Math.max(0, Math.min(1, v));
+          r = Math.round(Math.min(255, sv * 265));
+          g = Math.round(Math.min(255, Math.pow(sv, 1.35) * 185));
+          b = Math.round(Math.min(255, (0.35 + 0.65 * sv) * sv * 255));
+          a = sv > 0.02 ? Math.round(Math.min(255, 45 + sv * 210)) : 85;
+        } else {
+          // Demod Neon Green (matches 2d_slice_display.mp4 & Harmor green)
+          var gv = Math.max(0, Math.min(1, v));
+          r = Math.round(Math.pow(gv, 2.2) * 118);
+          g = Math.round(Math.pow(gv, 0.82) * 255);
+          b = Math.round(Math.pow(gv, 1.55) * 96);
+          a = gv > 0.02 ? Math.round(Math.min(255, 45 + gv * 210)) : 88;
+        }
+
+        // Continuous Klein V4 oscillator reflections inside the 2D plane (warm gold P̄, magenta -P)
+        if (klein) {
+          if (klein.conj && klein.cWeight > 0.01) {
+            var vc = Math.abs(klein.conj[idxSrc]) * klein.cWeight * 0.62 * (rowMask ? (0.1 + 0.9 * mW) : 1);
+            if (vc > 0.02) {
+              r = Math.min(255, Math.round(r + vc * 255));
+              g = Math.min(255, Math.round(g + vc * 176));
+              b = Math.min(255, Math.round(b + vc * 64));
+              a = Math.min(255, Math.max(a, Math.round(45 + vc * 200)));
+            }
+          }
+          if (klein.anti && klein.aWeight > 0.01) {
+            var va = Math.abs(klein.anti[idxSrc]) * klein.aWeight * 0.58 * (rowMask ? (0.1 + 0.9 * mW) : 1);
+            if (va > 0.02) {
+              r = Math.min(255, Math.round(r + va * 255));
+              g = Math.min(255, Math.round(g + va * 88));
+              b = Math.min(255, Math.round(b + va * 172));
+              a = Math.min(255, Math.max(a, Math.round(45 + va * 200)));
+            }
+          }
+        }
+
+        var idx = imgOff + c * 4;
+        data[idx] = r; data[idx + 1] = g; data[idx + 2] = b; data[idx + 3] = a;
+      }
+    }
+    itwaveSliceCtx.putImageData(itwaveSliceImgData, 0, 0);
+    itwaveSliceTex.needsUpdate = true;
+  }
+
+  // Coherent Quadrature Wireframe Oscillator Field on the collapsed z = 0 slice:
+  // Modulates the collapsed wireframe grid in Z-relief and luminance using the exact same STFT time-window
+  // (Magnitude Q + Frequency-Gradient Cosine I + Event-Cam Δ + Klein V4 phase breathing).
+  function updateItWaveWire(state, playT, specFrame, morphInfo) {
+    if (!itwaveWireLines) return;
+    var lam = (state && typeof state.collapseLambda === 'number') ? Math.max(0, Math.min(1, state.collapseLambda)) : 0;
+    var mu = (state && typeof state.itwaveMorph === 'number') ? Math.max(0, Math.min(1, state.itwaveMorph)) : 0;
+    var endo = (morphInfo && morphInfo.endomorphism)
+      ? morphInfo.endomorphism
+      : (Harmony.engine && Harmony.engine.itwaveEndomorphismWeights
+        ? Harmony.engine.itwaveEndomorphismWeights(lam, mu)
+        : { waveGain: 1, sliceGain: 0 });
+    var wireOn = !!(state && state.toggles && state.toggles.wireframe);
+    var show = wireOn && (endo.sliceGain > 0.04) && (lam > 0.25) && !!(specFrame && specFrame.plane && specFrame.rows && specFrame.cols);
+    itwaveWireLines.visible = show;
+    if (!show) return;
+
+    var R = Math.max(0.1, state.r || 1);
+    var isDisc = (state.itwaveAspect === 'disc');
+    var halfExt = isDisc ? R : (R * Math.SQRT1_2);
+    var P = specFrame.rows, C = specFrame.cols;
+    var plane = specFrame.plane;
+    var delta = specFrame.deltaPlane || null;
+    var rowMask = (morphInfo && morphInfo.active && morphInfo.rowMask && mu < 0.995) ? morphInfo.rowMask : null;
+    var pal = state.itwavePalette || 'demod';
+    var harmor = !!(state.toggles && state.toggles.harmorVoid);
+    var twinMode = state.twinMode || 'off';
+    var showConj = (twinMode === 'conjugate' || twinMode === 'both');
+    var showAnti = (twinMode === 'antipodal' || twinMode === 'both');
+    var phi = Number(state.phaseRad || 0) + (Number(playT || 0) * Math.PI * 2);
+    var cosPhi = Math.cos(phi), sinPhi = Math.sin(phi);
+    var reliefScale = R * 0.22 * endo.sliceGain * lam;
+
+    // Precompute grid vertex positions (x, y, z) and RGB colors once per vertex
+    var vN = WIRE_R * WIRE_C;
+    var vx = new Float32Array(vN);
+    var vy = new Float32Array(vN);
+    var vz = new Float32Array(vN);
+    var vr = new Float32Array(vN);
+    var vg = new Float32Array(vN);
+    var vb = new Float32Array(vN);
+
+    for (var gr = 0; gr < WIRE_R; gr++) {
+      var fv = gr / (WIRE_R - 1); // 0..1 bottom..top
+      var pIdx = Math.min(P - 1, Math.round(fv * (P - 1)));
+      var pUp = Math.min(P - 1, pIdx + 1);
+      var pDn = Math.max(0, pIdx - 1);
+      var mW = rowMask ? (0.08 + 0.92 * rowMask[pIdx]) : 1.0;
+      var lat = (fv - 0.5) * Math.PI; // -pi/2 .. +pi/2 for collapsed sphere disc
+      var sinLat = Math.sin(lat), cosLat = Math.cos(lat);
+
+      for (var gc = 0; gc < WIRE_C; gc++) {
+        var fu = gc / (WIRE_C - 1); // 0..1 left..right
+        var cIdx = Math.min(C - 1, Math.round(fu * (C - 1)));
+        var idxSrc = pIdx * C + cIdx;
+        var mag = plane[idxSrc] * mW;
+        // Orthogonal frequency-gradient Cosine quadrature partner
+        var quadCos = 0.5 * (plane[pUp * C + cIdx] - plane[pDn * C + cIdx]) * mW;
+        var vel = delta ? (delta[idxSrc] * mW) : 0;
+
+        // Continuous Klein V4 counter-oscillation inside the wire relief
+        var v4Boost = 0;
+        if (showConj) v4Boost += plane[(P - 1 - pIdx) * C + cIdx] * 0.45 * cosPhi;
+        if (showAnti) v4Boost -= plane[(P - 1 - pIdx) * C + (C - 1 - cIdx)] * 0.45 * sinPhi;
+
+        var x, y;
+        if (isDisc) {
+          var lon = (fu - 0.5) * Math.PI; // -pi/2 .. +pi/2 front hemisphere projection
+          x = R * cosLat * Math.sin(lon);
+          y = R * sinLat;
+        } else {
+          x = (fu * 2 - 1) * halfExt;
+          y = (fv * 2 - 1) * halfExt;
+        }
+        var z = 0.006 + reliefScale * (mag * 0.62 + quadCos * 1.15 * cosPhi + vel * 0.72 + v4Boost * 0.55);
+
+        // Coherent color: quiet background wires stay subtle; active contours + quadrature gradients glow!
+        var energy = Math.min(1, mag * 1.1 + Math.abs(quadCos) * 1.6 + Math.abs(vel) * 0.9);
+        var cr, cg, cb;
+        if (harmor || pal === 'demod') {
+          cr = 0.05 + energy * 0.28;
+          cg = 0.14 + Math.pow(energy, 0.75) * 0.86;
+          cb = 0.10 + energy * 0.36;
+        } else if (pal === 'event') {
+          if (vel >= 0) {
+            cr = 0.05 + energy * 0.18;
+            cg = 0.14 + energy * 0.82;
+            cb = 0.18 + energy * 0.82;
+          } else {
+            cr = 0.14 + energy * 0.86;
+            cg = 0.08 + energy * 0.46;
+            cb = 0.05 + energy * 0.14;
+          }
+        } else {
+          cr = 0.08 + energy * 0.78;
+          cg = 0.12 + energy * 0.56;
+          cb = 0.18 + energy * 0.82;
+        }
+        if (showConj && Math.abs(v4Boost) > 0.05) { cr = Math.min(1, cr + 0.32); cg = Math.min(1, cg + 0.20); }
+        if (showAnti && Math.abs(v4Boost) > 0.05) { cr = Math.min(1, cr + 0.34); cb = Math.min(1, cb + 0.28); }
+
+        var vi = gr * WIRE_C + gc;
+        vx[vi] = x; vy[vi] = y; vz[vi] = z;
+        vr[vi] = cr; vg[vi] = cg; vb[vi] = cb;
+      }
+    }
+
+    var wp = 0;
+    // Horizontal frequency rows
+    for (var hr = 0; hr < WIRE_R; hr++) {
+      for (var hc = 0; hc < WIRE_C - 1; hc++) {
+        var a = hr * WIRE_C + hc, b = a + 1;
+        itwaveWirePos[wp] = vx[a]; itwaveWirePos[wp + 1] = vy[a]; itwaveWirePos[wp + 2] = vz[a];
+        itwaveWireCol[wp] = vr[a]; itwaveWireCol[wp + 1] = vg[a]; itwaveWireCol[wp + 2] = vb[a];
+        wp += 3;
+        itwaveWirePos[wp] = vx[b]; itwaveWirePos[wp + 1] = vy[b]; itwaveWirePos[wp + 2] = vz[b];
+        itwaveWireCol[wp] = vr[b]; itwaveWireCol[wp + 1] = vg[b]; itwaveWireCol[wp + 2] = vb[b];
+        wp += 3;
+      }
+    }
+    // Vertical time meridians
+    for (var vc = 0; vc < WIRE_C; vc++) {
+      for (var vr2 = 0; vr2 < WIRE_R - 1; vr2++) {
+        var c0 = vr2 * WIRE_C + vc, c1 = (vr2 + 1) * WIRE_C + vc;
+        itwaveWirePos[wp] = vx[c0]; itwaveWirePos[wp + 1] = vy[c0]; itwaveWirePos[wp + 2] = vz[c0];
+        itwaveWireCol[wp] = vr[c0]; itwaveWireCol[wp + 1] = vg[c0]; itwaveWireCol[wp + 2] = vb[c0];
+        wp += 3;
+        itwaveWirePos[wp] = vx[c1]; itwaveWirePos[wp + 1] = vy[c1]; itwaveWirePos[wp + 2] = vz[c1];
+        itwaveWireCol[wp] = vr[c1]; itwaveWireCol[wp + 1] = vg[c1]; itwaveWireCol[wp + 2] = vb[c1];
+        wp += 3;
+      }
+    }
+    itwaveWireLines.material.opacity = Math.min(0.92, 0.25 + 0.65 * endo.sliceGain * lam);
+    itwaveWireLines.geometry.attributes.position.needsUpdate = true;
+    itwaveWireLines.geometry.attributes.color.needsUpdate = true;
+  }
+
+  // Apply exact quadrature endomorphism gain g_wave(λ, μ) to 1D curve, P-Family lines & playhead dots
+  // so 1D waveform & 2D ItWave display are endomorphic instead of cluttered on top of each other.
+  function applyEndomorphismEnvelope(state, morphInfo) {
+    var lam = (state && typeof state.collapseLambda === 'number') ? Math.max(0, Math.min(1, state.collapseLambda)) : 0;
+    var mu = (state && typeof state.itwaveMorph === 'number') ? Math.max(0, Math.min(1, state.itwaveMorph)) : 0;
+    var endo = (morphInfo && morphInfo.endomorphism)
+      ? morphInfo.endomorphism
+      : (Harmony.engine && Harmony.engine.itwaveEndomorphismWeights
+        ? Harmony.engine.itwaveEndomorphismWeights(lam, mu)
+        : { waveGain: 1, sliceGain: 0 });
+    var gw = endo.waveGain;
+    var showWave = gw > 0.02;
+    var kvE = (Harmony.engine && Harmony.engine.kleinV4State)
+      ? Harmony.engine.kleinV4State(state && state.kleinMorph, (state && state.twinMode) || 'both')
+      : null;
+    var mode = (state && state.twinMode) || 'both';
+    var showAnti = kvE ? kvE.showAnti : (mode === 'antipodal' || mode === 'both');
+    var showConj = kvE ? kvE.showConj : (mode === 'conjugate' || mode === 'both');
+    var aW = kvE ? kvE.antiWeight : (showAnti ? 1 : 0);
+    var cW = kvE ? kvE.conjWeight : (showConj ? 1 : 0);
+    var showReal = showConj && (state && state.toggles && state.toggles.realTrace !== false);
+
+    if (curveLine) {
+      curveLine.visible = showWave;
+      if (curveLine.material) curveLine.material.opacity = gw;
+    }
+    if (antipodalLine) {
+      antipodalLine.visible = showWave && showAnti;
+      if (antipodalLine.material) antipodalLine.material.opacity = 0.58 * gw * aW;
+    }
+    if (conjugateLine) {
+      conjugateLine.visible = showWave && showConj;
+      if (conjugateLine.material) conjugateLine.material.opacity = 0.68 * gw * cW;
+    }
+    if (realTraceLine) {
+      realTraceLine.visible = showWave && showReal;
+      if (realTraceLine.material) realTraceLine.material.opacity = 0.55 * gw * cW;
+    }
+    if (conjugateChordLine) {
+      if (!showWave || !showConj) conjugateChordLine.visible = false;
+      if (conjugateChordLine.material) conjugateChordLine.material.opacity = 0.55 * gw * cW;
+    }
+    if (vectorLine) {
+      if (!showWave) vectorLine.visible = false;
+      if (vectorLine.material) vectorLine.material.opacity = gw;
+    }
+    var mkScale = Math.max(0.001, gw);
+    [marker, antipodalMarker, conjugateMarker, realTraceMarker].forEach(function (mk) {
+      if (!mk) return;
+      if (!showWave) mk.visible = false;
+      mk.scale.setScalar(mkScale);
+    });
   }
 
   // ---- Stage 5C: Opt-In Graph Laplacian Conductive Icosphere & Y_l^m (eta^l) Radial Osmosis Struts ----
@@ -1083,31 +1629,101 @@
     conductiveGroup.add(conductiveHitSphere);
   }
 
-  function updateConductiveMesh(playT, state, dirty) {
+  function updateGlassWireframeHeat(state, info) {
+    if (!sphereGroup) return;
+    var harmor = !!(state.toggles && state.toggles.harmorVoid);
+    var lam = (typeof state.collapseLambda === 'number') ? Math.max(0, Math.min(1, state.collapseLambda)) : 0;
+    var kap = (typeof state.attractKappa === 'number') ? Math.max(0, Math.min(1, state.attractKappa)) : 0;
+    var collapseActive = (lam > 1e-4 || kap > 1e-4);
+    var fadeMul = collapseActive ? Math.max(0.04, 1 - lam * 0.90) : 1;
+
+    for (var i = 0; i < sphereGroup.children.length; i++) {
+      var ch = sphereGroup.children[i];
+      if (!ch || !ch.material || !ch.userData || !ch.userData.vesselRole) continue;
+      var role = ch.userData.vesselRole;
+      var baseHex = ch.userData.baseColorHex;
+      var baseOp = typeof ch.userData.baseOpacity === 'number' ? ch.userData.baseOpacity : 0.34;
+      if (!info) {
+        if (baseHex != null) ch.material.color.setHex(baseHex);
+        ch.material.opacity = baseOp * fadeMul;
+        continue;
+      }
+      var pot = info.potentialNorm || 0;
+      var kin = info.kineticNorm || 0;
+      var flux = info.fluxNorm || 0;
+      var heat = info.glassHeat || 0;
+
+      if (role === 'outerWire') {
+        // Glass plasma-orb enclosure at exact equilibrium radius R:
+        // Cool glass -> charged plasma violet/cyan (potential) -> boiling amber/magenta (kinetic release)
+        var br = ((baseHex >> 16) & 255) / 255;
+        var bg = ((baseHex >> 8) & 255) / 255;
+        var bb = (baseHex & 255) / 255;
+        var rOut, gOut, bOut;
+        if (harmor) {
+          rOut = Math.min(1, br + 0.55 * kin + 0.20 * pot);
+          gOut = Math.min(1, bg + 0.52 * heat);
+          bOut = Math.min(1, bb + 0.30 * kin);
+        } else {
+          // Potential charges glass toward electric violet/cyan; kinetic snap-back heats toward incandescent coral-gold
+          rOut = Math.min(1, br + 0.28 * pot + 0.78 * kin);
+          gOut = Math.min(1, bg + 0.34 * pot + 0.24 * kin - 0.08 * flux);
+          bOut = Math.min(1, bb + 0.48 * pot - 0.12 * kin + 0.16 * flux);
+        }
+        ch.material.color.setRGB(Math.max(0, rOut), Math.max(0, gOut), Math.max(0, bOut));
+        ch.material.opacity = Math.min(0.84, baseOp + 0.38 * heat) * fadeMul;
+      } else if (role === 'innerWire') {
+        // Inner cavity core glass glows with radial conductance flux across the 162 struts
+        var ir = ((baseHex >> 16) & 255) / 255;
+        var ig = ((baseHex >> 8) & 255) / 255;
+        var ib = (baseHex & 255) / 255;
+        if (harmor) {
+          ch.material.color.setRGB(Math.min(1, ir + 0.35 * flux), Math.min(1, ig + 0.45 * flux), Math.min(1, ib + 0.25 * kin));
+        } else {
+          ch.material.color.setRGB(Math.min(1, ir + 0.52 * flux + 0.25 * kin), Math.min(1, ig + 0.38 * flux + 0.20 * kin), Math.min(1, ib + 0.10 * pot));
+        }
+        ch.material.opacity = Math.min(0.82, baseOp + 0.36 * flux + 0.15 * kin) * fadeMul;
+      }
+    }
+  }
+
+  function updateConductiveMesh(playT, state, dirty, activePts, collapseSig) {
     if (!conductiveGroup) return;
     var on = !!(state.toggles && state.toggles.conductiveMesh);
     conductiveGroup.visible = on;
     if (!on) {
-      state._lastConductiveInfo = null;
+      if (state._lastConductiveInfo) {
+        state._lastConductiveInfo = null;
+        updateGlassWireframeHeat(state, null);
+      }
       return;
     }
     ensureConductiveObjects();
     if (!conductiveGraph || !Harmony.engine.conductiveMeshFrame) return;
 
-    if (!cachedSHSpectrum || cachedSHDirty !== dirty) {
-      cachedSHSpectrum = Harmony.engine.sphericalHarmonicSpectrum(state, { maxL: 4, samples: 128 });
-      cachedSHDirty = dirty;
+    var lam = (typeof state.collapseLambda === 'number') ? Math.max(0, Math.min(1, state.collapseLambda)) : 0;
+    var kap = (typeof state.attractKappa === 'number') ? Math.max(0, Math.min(1, state.attractKappa)) : 0;
+    var shKey = dirty + '|' + (collapseSig || '0');
+    if (!cachedSHSpectrum || cachedSHDirty !== shKey) {
+      cachedSHSpectrum = Harmony.engine.sphericalHarmonicSpectrum(state, {
+        maxL: 4,
+        samples: 128,
+        points: (lam > 1e-4 || kap > 1e-4) ? activePts : undefined
+      });
+      cachedSHDirty = shKey;
     }
 
     var info = Harmony.engine.conductiveMeshFrame(conductiveGraph, state, playT, {
       spectrum: cachedSHSpectrum,
-      step: !!(state.toggles.animate && !state.staticMode)
+      points: activePts,
+      tank: state._floorTankRef || null,
+      step: !state.staticMode && !state.conductiveHold
     });
     state._lastConductiveInfo = info;
+    updateGlassWireframeHeat(state, info);
 
     var R = Math.max(0.1, state.r || 1);
     var rIn = Math.min(Math.max(0, state.rIn || 0), R * 0.98);
-    var lam = (typeof state.collapseLambda === 'number') ? Math.max(0, Math.min(1, state.collapseLambda)) : 0;
     var zFlat = Math.max(0.004, 1 - lam);
     var harmor = !!(state.toggles && state.toggles.harmorVoid);
 
@@ -1199,11 +1815,14 @@
     cameraMoved = true;
   }
 
-  function updateResonance(playT, state) {
+  function updateResonance(playT, state, specFrame) {
     if (!resonanceGroup) return;
     var on = !!(state.toggles && state.toggles.resonanceMode);
     resonanceGroup.visible = on;
-    if (!on || !Harmony.engine.sphereResonance) return;
+    if (!on || !Harmony.engine.sphereResonance) {
+      state._lastArchSpec = null;
+      return;
+    }
 
     var res = Harmony.engine.sphereResonance(state, playT);
     var R = res.R, rIn = res.rIn;
@@ -1241,25 +1860,87 @@
       resHalfPowerRing.material.color.setHex(res.bowHalfPowerLock ? 0xffd166 : 0x9d8cff);
     }
 
-    // 2. Archimedes Axial Slice Disc at z = res.slice.z (§3.3)
+    // 2. Archimedes Axial Slice Disc at z = res.slice.z (§3.3) — flattens coherently with Collapse λ
     var sl = res.slice;
+    var lamRes = (state && typeof state.collapseLambda === 'number') ? Math.max(0, Math.min(1, state.collapseLambda)) : 0;
+    var zSlice = sl.z * Math.max(0.004, 1 - lamRes);
     var rhoOut = Math.max(0.002, sl.rhoOut);
     var rhoIn = sl.inCavitySpan ? Math.max(0.001, sl.rhoIn) : 0.0005;
-    var sliceKey = rhoIn.toFixed(3) + '|' + rhoOut.toFixed(3) + '|' + (sl.inCavitySpan ? 1 : 0) + '|' + (harmor ? 1 : 0);
+    var archSpecOn = !!(state.toggles && state.toggles.archSpec && Harmony.engine && Harmony.engine.archimedesSliceSpec);
+    var sliceKey = rhoIn.toFixed(3) + '|' + rhoOut.toFixed(3) + '|' + (sl.inCavitySpan ? 1 : 0) + '|' + (harmor ? 1 : 0) + '|' + (archSpecOn ? 1 : 0);
 
     if (resSliceMesh && sliceKey !== lastResSliceKey) {
       lastResSliceKey = sliceKey;
       if (resSliceMesh.geometry) resSliceMesh.geometry.dispose();
       resSliceMesh.geometry = new THREE.RingGeometry(rhoIn, rhoOut, 64);
-      // Inside [-r, +r], A_ring(z) = pi*(R^2 - r^2) is strictly constant (emerald/green plateau);
-      // in the polar caps |z| > r, it tapers parabolically (cyan/gold cap)
-      resSliceMesh.material.color.setHex(
-        harmor ? (sl.inCavitySpan ? 0x00ff66 : 0x16a34a)
-               : (sl.inCavitySpan ? 0x6ee7a0 : 0x36d6c8)
-      );
-      resSliceMesh.material.opacity = sl.inCavitySpan ? 0.26 : 0.16;
+      if (!archSpecOn) {
+        if (resSliceMesh.material.map) {
+          resSliceMesh.material.map = null;
+          resSliceMesh.material.needsUpdate = true;
+        }
+        // Inside [-r, +r], A_ring(z) = pi*(R^2 - r^2) is strictly constant (emerald/green plateau);
+        // in the polar caps |z| > r, it tapers parabolically (cyan/gold cap)
+        resSliceMesh.material.color.setHex(
+          harmor ? (sl.inCavitySpan ? 0x00ff66 : 0x16a34a)
+                 : (sl.inCavitySpan ? 0x6ee7a0 : 0x36d6c8)
+        );
+        resSliceMesh.material.opacity = sl.inCavitySpan ? 0.26 : 0.16;
+      }
     }
-    if (resSliceMesh) resSliceMesh.position.z = sl.z;
+
+    if (archSpecOn) {
+      var archSpec = Harmony.engine.archimedesSliceSpec(state, playT, specFrame);
+      state._lastArchSpec = archSpec;
+      if (resSliceMesh) {
+        if (!resSliceCv) {
+          resSliceCv = document.createElement('canvas');
+          resSliceCv.width = archSpec.cols;
+          resSliceCv.height = archSpec.rows;
+          resSliceCtx = resSliceCv.getContext('2d');
+          resSliceImgData = resSliceCtx.createImageData(archSpec.cols, archSpec.rows);
+          resSliceTex = new THREE.CanvasTexture(resSliceCv);
+          resSliceTex.minFilter = THREE.LinearFilter;
+          resSliceTex.magFilter = THREE.LinearFilter;
+          resSliceTex.generateMipmaps = false;
+        }
+        if (resSliceMesh.material.map !== resSliceTex) {
+          resSliceMesh.material.map = resSliceTex;
+          resSliceMesh.material.color.setHex(0xffffff);
+          resSliceMesh.material.needsUpdate = true;
+        }
+        resSliceMesh.material.opacity = sl.inCavitySpan ? 0.78 : 0.62;
+        var aSig = archSpec.rows + '|' + archSpec.cols + '|' + archSpec.mode + '|' + Math.round(archSpec.zNorm * 40) + '|' + Math.round(archSpec.helixAngleRad * 12) + '|' + (specFrame ? specFrame.slotIndex : -1) + '|' + Math.round((state.phaseRad || 0) * 12);
+        if (aSig !== lastResSliceTexSig) {
+          lastResSliceTexSig = aSig;
+          var aP = archSpec.rows, aC = archSpec.cols;
+          if (resSliceCv.width !== aC || resSliceCv.height !== aP) {
+            resSliceCv.width = aC;
+            resSliceCv.height = aP;
+            resSliceImgData = resSliceCtx.createImageData(aC, aP);
+          }
+          var aData = resSliceImgData.data;
+          var aPlane = archSpec.archPlane;
+          for (var ap = 0; ap < aP; ap++) {
+            var aRow = ap * aC;
+            var aImgRow = (aP - 1 - ap) * aC * 4;
+            for (var ac = 0; ac < aC; ac++) {
+              var av = Math.max(0, Math.min(1, Math.abs(aPlane[aRow + ac])));
+              var aIdx = aImgRow + ac * 4;
+              // Cyan/Emerald synthesizer spectrogram palette on the sweeping Archimedes disc
+              aData[aIdx]     = Math.round(Math.pow(av, 1.8) * 110);
+              aData[aIdx + 1] = Math.round(Math.pow(av, 0.78) * 248);
+              aData[aIdx + 2] = Math.round(Math.pow(av, 1.15) * 235);
+              aData[aIdx + 3] = Math.round(Math.min(255, 42 + av * 213));
+            }
+          }
+          resSliceCtx.putImageData(resSliceImgData, 0, 0);
+          resSliceTex.needsUpdate = true;
+        }
+      }
+    } else {
+      state._lastArchSpec = null;
+    }
+    if (resSliceMesh) resSliceMesh.position.z = zSlice;
 
     var rho = (state.helicalTurbine && Harmony.engine.pollardRhoSlice)
       ? Harmony.engine.pollardRhoSlice(state, playT)
@@ -1268,13 +1949,13 @@
 
     if (resSliceMesh) resSliceMesh.rotation.z = hAng;
     if (resSliceOuterRim) {
-      resSliceOuterRim.position.z = sl.z;
+      resSliceOuterRim.position.z = zSlice;
       resSliceOuterRim.scale.set(rhoOut, rhoOut, 1);
       resSliceOuterRim.rotation.z = hAng;
     }
     if (resSliceInnerRim) {
       resSliceInnerRim.visible = sl.inCavitySpan && sl.rhoIn > 0.005;
-      resSliceInnerRim.position.z = sl.z;
+      resSliceInnerRim.position.z = zSlice;
       resSliceInnerRim.scale.set(Math.max(0.001, sl.rhoIn), Math.max(0.001, sl.rhoIn), 1);
       resSliceInnerRim.rotation.z = hAng;
     }
@@ -1282,10 +1963,10 @@
       var r0 = sl.inCavitySpan ? sl.rhoIn : 0;
       var ca = Math.cos(hAng), sa = Math.sin(hAng);
       var spPos = [
-         r0 * ca,  r0 * sa, sl.z,   rhoOut * ca,  rhoOut * sa, sl.z,
-        -r0 * ca, -r0 * sa, sl.z,  -rhoOut * ca, -rhoOut * sa, sl.z,
-        -r0 * sa,  r0 * ca, sl.z,  -rhoOut * sa,  rhoOut * ca, sl.z,
-         r0 * sa, -r0 * ca, sl.z,   rhoOut * sa, -rhoOut * ca, sl.z
+         r0 * ca,  r0 * sa, zSlice,   rhoOut * ca,  rhoOut * sa, zSlice,
+        -r0 * ca, -r0 * sa, zSlice,  -rhoOut * ca, -rhoOut * sa, zSlice,
+        -r0 * sa,  r0 * ca, zSlice,  -rhoOut * sa,  rhoOut * ca, zSlice,
+         r0 * sa, -r0 * ca, zSlice,   rhoOut * sa, -rhoOut * ca, zSlice
       ];
       resSliceSpokes.geometry.setAttribute('position', new THREE.Float32BufferAttribute(spPos, 3));
       if (resSliceSpokes.material && resSliceSpokes.material.color) {
@@ -1526,6 +2207,10 @@
     }
     var R = state.r, rIn = Math.min(state.rIn != null ? state.rIn : 0, R);
     var harmor = !!(state.toggles && state.toggles.harmorVoid);
+    var b4d = (typeof state.phase4dDeg === 'number' && isFinite(state.phase4dDeg)) ? state.phase4dDeg : 0;
+    var p4Col = (!harmor && Math.abs(b4d) > 0.5 && Harmony.engine && Harmony.engine.phase4dColor)
+      ? Harmony.engine.phase4dColor(b4d) : null;
+    var p4Mix = p4Col ? Math.min(0.85, Math.abs(Math.sin((b4d * Math.PI) / 360)) * 0.85 + 0.15) : 0;
     var pos = [], col = [];
     for (var i = 0; i < points.length - 1; i++) {
       var a = points[i], b = points[i + 1];
@@ -1533,7 +2218,18 @@
       pos.push(a.x, a.y, a.z, b.x, b.y, b.z);
       var ca = distColor(a.x, a.y, a.z, R, rIn, harmor);
       var cb = distColor(b.x, b.y, b.z, R, rIn, harmor);
-      col.push(ca[0], ca[1], ca[2], cb[0], cb[1], cb[2]);
+      if (p4Col) {
+        col.push(
+          ca[0] * (1 - p4Mix) + p4Col.r * p4Mix,
+          ca[1] * (1 - p4Mix) + p4Col.g * p4Mix,
+          ca[2] * (1 - p4Mix) + p4Col.b * p4Mix,
+          cb[0] * (1 - p4Mix) + p4Col.r * p4Mix,
+          cb[1] * (1 - p4Mix) + p4Col.g * p4Mix,
+          cb[2] * (1 - p4Mix) + p4Col.b * p4Mix
+        );
+      } else {
+        col.push(ca[0], ca[1], ca[2], cb[0], cb[1], cb[2]);
+      }
     }
     curveLine.geometry.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
     curveLine.geometry.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
@@ -1541,14 +2237,24 @@
   }
 
   function updateTwins(points, state) {
+    var kv = (Harmony.engine && Harmony.engine.kleinV4State)
+      ? Harmony.engine.kleinV4State(state.kleinMorph, state.twinMode || 'both')
+      : null;
     var mode = state.twinMode || 'both';
-    var showAnti = (mode === 'antipodal' || mode === 'both');
-    var showConj = (mode === 'conjugate' || mode === 'both');
+    var showAnti = kv ? kv.showAnti : (mode === 'antipodal' || mode === 'both');
+    var showConj = kv ? kv.showConj : (mode === 'conjugate' || mode === 'both');
+    var aS = kv ? kv.antiScale : -1;
+    var cS = kv ? kv.conjYScale : -1;
     var showReal = showConj && (state.toggles.realTrace !== false);
 
     antipodalLine.visible = showAnti;
     conjugateLine.visible = showConj;
     realTraceLine.visible = showReal;
+    if (kv) {
+      if (antipodalLine.material) antipodalLine.material.opacity = 0.58 * kv.antiWeight;
+      if (conjugateLine.material) conjugateLine.material.opacity = 0.68 * kv.conjWeight;
+      if (realTraceLine.material) realTraceLine.material.opacity = 0.55 * kv.conjWeight;
+    }
 
     if (!points || !points.length) return;
 
@@ -1557,7 +2263,7 @@
       for (var i = 0; i < points.length - 1; i++) {
         var a = points[i], b = points[i + 1];
         if (!a.valid || !b.valid) continue;
-        posA.push(-a.x, -a.y, -a.z, -b.x, -b.y, -b.z);
+        posA.push(aS * a.x, aS * a.y, aS * a.z, aS * b.x, aS * b.y, aS * b.z);
       }
       antipodalLine.geometry.setAttribute('position', new THREE.Float32BufferAttribute(posA, 3));
       antipodalLine.geometry.computeBoundingSphere();
@@ -1568,7 +2274,7 @@
       for (var j = 0; j < points.length - 1; j++) {
         var p1 = points[j], p2 = points[j + 1];
         if (!p1.valid || !p2.valid) continue;
-        posC.push(p1.x, -p1.y, p1.z, p2.x, -p2.y, p2.z);
+        posC.push(p1.x, cS * p1.y, p1.z, p2.x, cS * p2.y, p2.z);
         if (showReal) {
           posR.push(p1.x, 0, p1.z, p2.x, 0, p2.z);
         }
@@ -1580,6 +2286,56 @@
         realTraceLine.geometry.computeBoundingSphere();
       }
     }
+
+    // Klein_State mod Cosine (+90° quadrature clef iP = (−y, x, z))
+    var kc = (Harmony.engine && Harmony.engine.kleinCosineState && (state.kleinCosMorph || 0) > 0.01)
+      ? Harmony.engine.kleinCosineState(state.kleinCosMorph, state.orderN, state.n)
+      : null;
+    if (cosAntiLine) {
+      cosAntiLine.visible = !!(kc && kc.showAnti);
+      if (kc && kc.showAnti) {
+        if (cosAntiLine.material) cosAntiLine.material.opacity = 0.55 * kc.antiWeight;
+        var posCA = [];
+        var caS = kc.antiScale;
+        for (var i2 = 0; i2 < points.length - 1; i2++) {
+          var qa = points[i2], qb = points[i2 + 1];
+          if (!qa.valid || !qb.valid) continue;
+          posCA.push(caS * (-qa.y), caS * qa.x, caS * qa.z, caS * (-qb.y), caS * qb.x, caS * qb.z);
+        }
+        cosAntiLine.geometry.setAttribute('position', new THREE.Float32BufferAttribute(posCA, 3));
+        cosAntiLine.geometry.computeBoundingSphere();
+      }
+    }
+    if (cosConjLine) {
+      cosConjLine.visible = !!(kc && kc.showConj);
+      if (kc && kc.showConj) {
+        if (cosConjLine.material) cosConjLine.material.opacity = 0.62 * kc.conjWeight;
+        var posCC = [];
+        var ccS = kc.conjYScale;
+        for (var j2 = 0; j2 < points.length - 1; j2++) {
+          var q1 = points[j2], q2 = points[j2 + 1];
+          if (!q1.valid || !q2.valid) continue;
+          posCC.push(-q1.y, ccS * q1.x, q1.z, -q2.y, ccS * q2.x, q2.z);
+        }
+        cosConjLine.geometry.setAttribute('position', new THREE.Float32BufferAttribute(posCC, 3));
+        cosConjLine.geometry.computeBoundingSphere();
+      }
+    }
+  }
+
+  function updateFoldGhost(unwarpedPts, active) {
+    if (!foldGhostLine) return;
+    var on = !!(active && unwarpedPts && unwarpedPts.length > 1);
+    foldGhostLine.visible = on;
+    if (!on) return;
+    var pos = [];
+    for (var i = 0; i < unwarpedPts.length - 1; i++) {
+      var a = unwarpedPts[i], b = unwarpedPts[i + 1];
+      if (!a || !b || !a.valid || !b.valid) continue;
+      pos.push(a.x, a.y, a.z, b.x, b.y, b.z);
+    }
+    foldGhostLine.geometry.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    foldGhostLine.geometry.computeBoundingSphere();
   }
 
   function updateGhost(state) {
@@ -1653,9 +2409,10 @@
     var p = ph.point;
     window.__scene3dPoint = p ? { x: p.x, y: p.y, z: p.z } : null;
 
+    var kvP = ph.klein || null;
     var mode = state.twinMode || 'both';
-    var showAnti = (mode === 'antipodal' || mode === 'both');
-    var showConj = (mode === 'conjugate' || mode === 'both');
+    var showAnti = kvP ? kvP.showAnti : (mode === 'antipodal' || mode === 'both');
+    var showConj = kvP ? kvP.showConj : (mode === 'conjugate' || mode === 'both');
     var showReal = showConj && (state.toggles.realTrace !== false);
 
     if (p) {
@@ -1682,6 +2439,22 @@
       realTraceMarker.visible = showReal;
       if (showReal && ph.realTrace) {
         realTraceMarker.position.set(ph.realTrace.x, ph.realTrace.y, ph.realTrace.z);
+      }
+
+      // Klein_State mod Cosine playhead markers on iP = (−y, x, z)
+      var kcP = ph.kleinCos || null;
+      if (cosAntiMarker) {
+        cosAntiMarker.visible = !!(kcP && kcP.showAnti);
+        if (kcP && kcP.showAnti) {
+          var caSm = kcP.antiScale;
+          cosAntiMarker.position.set(caSm * (-p.y), caSm * p.x, caSm * p.z);
+        }
+      }
+      if (cosConjMarker) {
+        cosConjMarker.visible = !!(kcP && kcP.showConj);
+        if (kcP && kcP.showConj) {
+          cosConjMarker.position.set(-p.y, kcP.conjYScale * p.x, p.z);
+        }
       }
 
       if (state.toggles.radiusVec) {
@@ -1745,7 +2518,7 @@
     cameraMoved = true;
   }
 
-  function update(state, playT, points, dirty, floorFieldData) {
+  function update(state, playT, points, dirty, floorFieldData, itwaveFrame, itwaveMorphInfo) {
     if (!renderer) return;
     var rInVal = state.rIn != null ? state.rIn : 0;
     var sphereSig = [
@@ -1759,16 +2532,31 @@
 
     var lam = (state && typeof state.collapseLambda === 'number') ? Math.max(0, Math.min(1, state.collapseLambda)) : 0;
     var kap = (state && typeof state.attractKappa === 'number') ? Math.max(0, Math.min(1, state.attractKappa)) : 0;
+    var mu = (state && typeof state.itwaveMorph === 'number') ? Math.max(0, Math.min(1, state.itwaveMorph)) : 0;
     var collapseActive = (lam > 1e-4 || kap > 1e-4) && Harmony.engine && typeof Harmony.engine.cavityCollapseProfile === 'function';
     var activeBwHex = '8ADEFEDA85210125';
     if (collapseActive && Harmony.BitWaveFeed && typeof Harmony.BitWaveFeed.getFeed === 'function') {
       var bwFd = Harmony.BitWaveFeed.getFeed();
       if (bwFd && bwFd.active && bwFd.activeHex) activeBwHex = bwFd.activeHex;
     }
-    var collapseSig = collapseActive ? (lam.toFixed(3) + '|' + kap.toFixed(3) + '|' + activeBwHex) : '0';
+    var iwScanTick = (itwaveFrame && (itwaveFrame.frameMode === 'rolling' || lam < 0.99))
+      ? Math.round((itwaveFrame.frameMode === 'rolling' ? playT : (itwaveFrame.scanFrac || 0)) * 60)
+      : 0;
+    var iwSig = (mu > 1e-4 && itwaveFrame)
+      ? ('|iw:' + mu.toFixed(3) + ':' + lam.toFixed(3) + ':' + itwaveFrame.slotIndex + ':' + (itwaveMorphInfo ? itwaveMorphInfo.activePartials : 0) + ':' + iwScanTick)
+      : '';
+    var b4dSig = (state && typeof state.phase4dDeg === 'number' && Math.abs(state.phase4dDeg) > 0.05)
+      ? ('|p4d:' + state.phase4dDeg.toFixed(1)) : '';
+    var collapseSig = (collapseActive ? (lam.toFixed(3) + '|' + kap.toFixed(3) + '|' + activeBwHex) : '0') + iwSig + b4dSig;
 
     var dirtyDidChange = (dirty !== lastRendered) || (sphereSig !== lastSphereSig) || (collapseSig !== lastCollapseSig);
-    if (dirtyDidChange) {
+    var chiFold = (state && typeof state.foldCoupling === 'number' && isFinite(state.foldCoupling))
+      ? Math.max(-1, Math.min(1, state.foldCoupling)) : 0;
+    var twoWayFoldActive = !!(state.toggles && state.toggles.conductiveMesh && Math.abs(chiFold) > 1e-4 &&
+      Harmony.engine && typeof Harmony.engine.foldTrajectoryOnMesh === 'function');
+
+    var renderPoints = points;
+    if (dirtyDidChange || twoWayFoldActive) {
       if (sphereSig !== lastSphereSig) {
         rebuildVesselAndSlice(state);
         lastSphereSig = sphereSig;
@@ -1776,7 +2564,8 @@
       if (sphereGroup) {
         var zFlat = collapseActive ? Math.max(0.003, 1 - lam) : 1;
         sphereGroup.scale.set(1, 1, zFlat);
-        var fadeMul = collapseActive ? Math.max(0.04, 1 - lam * 0.90) : 1;
+        var wireHandoff = (mu > 0.04 && lam > 0.25 && state.toggles && state.toggles.wireframe) ? (1 - mu * lam * 0.92) : 1;
+        var fadeMul = (collapseActive ? Math.max(0.04, 1 - lam * 0.90) : 1) * wireHandoff;
         for (var fi = 0; fi < sphereGroup.children.length; fi++) {
           var fch = sphereGroup.children[fi];
           if (fch && fch.material && typeof fch.userData.baseOpacity === 'number') {
@@ -1784,8 +2573,8 @@
           }
         }
       }
-      var renderPoints = points;
-      if (collapseActive) {
+      if (collapseActive && (!state._lastCollapseProfile || !points || !points.length || points[0].i === undefined)) {
+        // Standalone fallback if Scene3D.update is called without precomputed effectivePoints from app.js
         var colProf = Harmony.engine.cavityCollapseProfile(state, {
           hex: activeBwHex,
           lambda: lam,
@@ -1795,16 +2584,32 @@
         state._lastCollapseProfile = colProf;
         var colPts = new Array(colProf.bins);
         for (var ci = 0; ci < colProf.bins; ci++) {
-          colPts[ci] = { x: colProf.outX[ci], y: colProf.outY[ci], z: colProf.outZ[ci], valid: true };
+          colPts[ci] = { x: colProf.outX[ci], y: colProf.outY[ci], z: colProf.outZ[ci], i: colProf.outI[ci], q: colProf.outQ[ci], valid: true };
         }
         renderPoints = colPts;
-      } else {
+      } else if (!collapseActive) {
         state._lastCollapseProfile = null;
       }
-      updateCurve(renderPoints, state);
-      updateTwins(renderPoints, state);
-      updateGhost(state);
-      updateStrobe(points, state);
+
+      if (twoWayFoldActive) {
+        // Step conductive mesh FIRST with forward Trace->Mesh (+ Tank->Mesh) drive, then back-react Mesh->Trace
+        updateConductiveMesh(playT, state, dirty, renderPoints, collapseSig);
+        var foldRes = Harmony.engine.foldTrajectoryOnMesh(conductiveGraph, state, renderPoints, { foldCoupling: chiFold });
+        state._lastFoldInfo = foldRes;
+        updateFoldGhost(foldRes.unwarpedPoints, foldRes.active);
+        var drawPts = foldRes.active ? foldRes.points : renderPoints;
+        updateCurve(drawPts, state);
+        updateTwins(drawPts, state);
+        updateGhost(state);
+        updateStrobe(drawPts, state);
+      } else {
+        state._lastFoldInfo = null;
+        updateFoldGhost(null, false);
+        updateCurve(renderPoints, state);
+        updateTwins(renderPoints, state);
+        updateGhost(state);
+        updateStrobe(renderPoints, state);
+      }
       lastRendered = dirty;
       lastCollapseSig = collapseSig;
     }
@@ -1816,13 +2621,40 @@
 
     updatePlayhead(points, playT, state);
     updateFourBit(playT, state);
-    updateResonance(playT, state);
+    updateResonance(playT, state, itwaveFrame);
     updateFloorMetric(state, playT);
     updateFloorWt(playT, state, floorFieldData);
-    updateConductiveMesh(playT, state, dirty);
+    updateItWaveSlice(state, itwaveFrame, itwaveMorphInfo);
+    updateItWaveWire(state, playT, itwaveFrame, itwaveMorphInfo);
+    applyEndomorphismEnvelope(state, itwaveMorphInfo);
+    if (!twoWayFoldActive) {
+      updateConductiveMesh(playT, state, dirty, points, collapseSig);
+    }
+
+    // Stage 5K: Fluid-Driven Trackball Roll (Eikonal Tank slope nabla u <-> Rolling Hollow Sphere SU(2) quaternion)
+    if (Harmony.engine && typeof Harmony.engine.stepTrackballRoll === 'function') {
+      var frVal = (state && typeof state.fluidRoll === 'number' && isFinite(state.fluidRoll)) ? state.fluidRoll : 0;
+      if (frVal > 1e-4 || (trackballState && (trackballState.rollSpeed > 1e-4 || Math.abs(trackballState.q[0] - 1) > 1e-4))) {
+        if (!trackballState && typeof Harmony.engine.createTrackballRoll === 'function') {
+          trackballState = Harmony.engine.createTrackballRoll();
+        }
+        var tbInfo = Harmony.engine.stepTrackballRoll(trackballState, state._floorTankRef || null, state, {
+          step: !state.staticMode
+        });
+        state._lastTrackball = tbInfo;
+        var tq = tbInfo.q;
+        if (conductiveGroup) conductiveGroup.quaternion.set(tq[1], tq[2], tq[3], tq[0]);
+        if (sphereGroup) sphereGroup.quaternion.set(tq[1], tq[2], tq[3], tq[0]);
+      } else {
+        state._lastTrackball = null;
+        if (conductiveGroup) conductiveGroup.quaternion.set(0, 0, 0, 1);
+        if (sphereGroup) sphereGroup.quaternion.set(0, 0, 0, 1);
+      }
+    }
     controls.update();
 
-    var resActive = !!(state.toggles.resonanceMode || state.toggles.floorWt || state.toggles.conductiveMesh);
+    var iwActive = !!(mu > 1e-4 || (state.toggles && state.toggles.itwaveSlice));
+    var resActive = !!(state.toggles.resonanceMode || state.toggles.floorWt || state.toggles.conductiveMesh || iwActive);
     if (state.toggles.autoRotate || state.toggles.animate || resActive || dirtyDidChange || cameraMoved) {
       renderer.render(scene, camera);
       cameraMoved = false;

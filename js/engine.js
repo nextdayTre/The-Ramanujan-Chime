@@ -252,7 +252,8 @@
     'weierstrass', 'weierstrassNorm', 'morlet', 'morletIm', 'gauss',
     'fourierSquare', 'fourierSaw',
     'groverX', 'groverY', 'blocksX', 'blocksY',
-    'eta', 'alpha', 'ringArea'
+    'eta', 'alpha', 'ringArea',
+    'cosPsi', 'lambda', 'kappa', 'sigma', 'clefM', 'mu'
   ];
 
   var FNS = [
@@ -338,10 +339,16 @@
       }
     }
 
+    var cosPsi = Math.sqrt(Math.max(0, 1 - eta * eta));
+    var lam = clamp(Number(s.collapseLambda || 0), 0, 1);
+    var kap = clamp(Number(s.attractKappa || 0), 0, 1);
+    var sig = clamp(Math.round(Number(s.sentinelOctave || 0)), -24, 64);
+    var muVal = clamp(Number(s.itwaveMorph || 0), 0, 1);
+
     return [
       t, u, TAU, PI,
       s.r, rIn, s.amp, effF, effN, effM, effK, K, N, a, b, effPhase
-    ].concat(fns, [eta, alpha, ringArea]);
+    ].concat(fns, [eta, alpha, ringArea, cosPsi, lam, kap, sig, roundM, muVal]);
   }
 
   // Compile expression string -> function, or null on syntax/runtime error
@@ -2361,15 +2368,21 @@
       var eta = clamp(Number(cfg.eta != null ? cfg.eta : 0.5), 0, 0.95);
       var alpha = eta > 0.01 ? clamp(1 / eta, 1.0, 3.2) : 1.0;
       var refractive = cfg.refractive !== false;
+      var hasRefractMix = cfg.refractMix != null && isFinite(Number(cfg.refractMix));
+      var refractMix = hasRefractMix ? clamp(Number(cfg.refractMix), 0, 1) : (refractive ? 1 : 0);
       var boundary = cfg.boundary === 'wavefold' ? 'wavefold' : 'osmosis';
+      var hasBndBlend = cfg.boundaryBlend != null && isFinite(Number(cfg.boundaryBlend));
+      var boundaryBlend = hasBndBlend ? clamp(Number(cfg.boundaryBlend), 0, 1) : (boundary === 'wavefold' ? 1 : 0);
       var baseVisc = clamp(Number(cfg.viscosity != null ? cfg.viscosity : 0.028), 0, 0.35);
 
       // Unconditionally CFL-stable two-medium wave speeds (c_max = 0.48 < 1/sqrt(2) = 0.7071)
       // Optional speedScale in [0.18, 1.0] scales both media equally, preserving c_in / c_out === alpha!
       var spdScale = clamp(Number(cfg.speedScale != null ? cfg.speedScale : 1.0), 0.18, 1.0);
       var cMax = 0.48 * spdScale;
-      var cIn2 = refractive ? (cMax * cMax) : (0.36 * spdScale * 0.36 * spdScale);
-      var cOut = refractive ? (cMax / alpha) : (0.36 * spdScale);
+      var cUni = 0.36 * spdScale;
+      var cIn = cUni + refractMix * (cMax - cUni);
+      var cOut = cUni + refractMix * ((cMax / alpha) - cUni);
+      var cIn2 = cIn * cIn;
       var cOut2 = cOut * cOut;
 
       // Optional continuous line/helix source injection along Front (z=0) or rotated Helix chord
@@ -2418,28 +2431,31 @@
           var c2R = (eta > 0.01 && rhoMap[iR] <= eta) ? cIn2 : cOut2;
           var c2D = (eta > 0.01 && rhoMap[iD] <= eta) ? cIn2 : cOut2;
           var c2U = (eta > 0.01 && rhoMap[iU] <= eta) ? cIn2 : cOut2;
-          var fluxL = insideMask[iL] ? (0.5 * (c2 + c2L) * (u[iL] - uC)) : (boundary === 'wavefold' ? 0 : (-c2 * uC));
-          var fluxR = insideMask[iR] ? (0.5 * (c2 + c2R) * (u[iR] - uC)) : (boundary === 'wavefold' ? 0 : (-c2 * uC));
-          var fluxD = insideMask[iD] ? (0.5 * (c2 + c2D) * (u[iD] - uC)) : (boundary === 'wavefold' ? 0 : (-c2 * uC));
-          var fluxU = insideMask[iU] ? (0.5 * (c2 + c2U) * (u[iU] - uC)) : (boundary === 'wavefold' ? 0 : (-c2 * uC));
+          var openMul = 1 - boundaryBlend;
+          var fluxL = insideMask[iL] ? (0.5 * (c2 + c2L) * (u[iL] - uC)) : (-openMul * c2 * uC);
+          var fluxR = insideMask[iR] ? (0.5 * (c2 + c2R) * (u[iR] - uC)) : (-openMul * c2 * uC);
+          var fluxD = insideMask[iD] ? (0.5 * (c2 + c2D) * (u[iD] - uC)) : (-openMul * c2 * uC);
+          var fluxU = insideMask[iU] ? (0.5 * (c2 + c2U) * (u[iU] - uC)) : (-openMul * c2 * uC);
           var divGrad = fluxL + fluxR + fluxD + fluxU;
 
           // Viscoelastic shear damping: increases in thin shell walls and in absorbing Osmosis sponge rim
           var shellShear = inCav ? 0.55 : (1.0 + 0.85 * eta * eta);
-          var rimSponge = (boundary === 'osmosis' && rho > 0.84)
-            ? (0.28 * Math.pow((rho - 0.84) / 0.16, 2))
+          var rimSponge = (openMul > 0.01 && rho > 0.84)
+            ? (openMul * 0.28 * Math.pow((rho - 0.84) / 0.16, 2))
             : 0;
           var damp = clamp(baseVisc * shellShear + rimSponge, 0, 0.45);
 
           var nextVal = (2 * uC - (1 - damp) * uPrev[idx] + divGrad) / (1 + damp);
 
           // Strictly passive C1-smooth sine wavefolding in Wavefold regime (|f(x)| <= |x| everywhere)
-          if (boundary === 'wavefold' && Math.abs(nextVal) > 0.85) {
+          if (boundaryBlend > 0.01 && Math.abs(nextVal) > 0.85) {
             var foldT = 0.85;
             var foldW = 0.40;
             var sgn = nextVal >= 0 ? 1 : -1;
             var exc = Math.abs(nextVal) - foldT;
-            nextVal = sgn * (foldT + foldW * Math.sin(exc / foldW));
+            var folded = sgn * (foldT + foldW * Math.sin(exc / foldW));
+            var clamped = clamp(nextVal, -2.5, 2.5);
+            nextVal = clamped + boundaryBlend * (folded - clamped);
           } else {
             nextVal = clamp(nextVal, -2.5, 2.5);
           }
@@ -2528,7 +2544,14 @@
     var rEff = R * size;
     var zSpan = rEff * 0.94;
     var boundary = (opts.boundary || state.tankBoundary) === 'wavefold' ? 'wavefold' : 'osmosis';
+    var boundaryBlend = opts.boundaryBlend != null
+      ? clamp(Number(opts.boundaryBlend), 0, 1)
+      : (state.tankBoundaryBlend != null ? clamp(Number(state.tankBoundaryBlend), 0, 1) : null);
     var refractive = (opts.refractive != null ? opts.refractive : (state.tankRefractive !== false));
+    var refractMix = opts.refractMix != null
+      ? clamp(Number(opts.refractMix), 0, 1)
+      : (state.tankRefractMix != null ? clamp(Number(state.tankRefractMix), 0, 1) : null);
+    var tankExcite = clamp(Number(opts.tankExcite != null ? opts.tankExcite : (state.tankExcite || 0)), -1, 1);
     var viscosity = opts.viscosity != null ? Number(opts.viscosity) : (0.004 + smooth * 0.11);
     var driveGain = opts.driveGain != null ? Number(opts.driveGain) : 0.16;
 
@@ -2582,11 +2605,27 @@
     var tankSubsteps = ssTank.pdeStepScale > 1.35 ? 2 : 1;
 
     if (tank && opts.step !== false) {
+      // LFO / trajectory-guided automated ripple excitation (replaces manual Drop Ripple clicks)
+      if (Math.abs(tankExcite) > 0.02 && typeof tank.injectPulse === 'function') {
+        var exX = 0, exY = 0;
+        var ptsEx = state.points;
+        if (ptsEx && ptsEx.length > 2) {
+          var pIdx = clamp(Math.round(frac(Number(playT || 0)) * (ptsEx.length - 1)), 0, ptsEx.length - 1);
+          var pEx = ptsEx[pIdx];
+          if (pEx && pEx.valid) {
+            exX = clamp((pEx.x || 0) / R, -0.88, 0.88);
+            exY = clamp((pEx.y || 0) / R, -0.88, 0.88);
+          }
+        }
+        tank.injectPulse(exX, exY, tankExcite * 0.28, 0.11);
+      }
       for (var ts = 0; ts < tankSubsteps; ts++) {
         tank.step({
           eta: eta,
           refractive: refractive,
+          refractMix: refractMix,
           boundary: boundary,
+          boundaryBlend: boundaryBlend,
           viscosity: viscosity,
           driveLine: driveLine,
           driveGain: effDriveGain,
@@ -2830,8 +2869,7 @@
     var bandCount = (maxL + 1) * (maxL + 1);
     var numSamples = clamp(Math.round(opts.samples || 256), 32, 2048);
     var R = Math.max(1e-6, Number((state && state.r != null) ? state.r : 1));
-    var res = sample(state, numSamples);
-    var pts = res.points;
+    var pts = (opts.points && opts.points.length) ? opts.points : sample(state, numSamples).points;
 
     var acc = new Float64Array(bandCount);
     var basis = new Float32Array(25);
@@ -3042,7 +3080,10 @@
     var uNext = new Float32Array(V);
     var vel = new Float32Array(V);
     var uIn = new Float32Array(V);
+    var extDrive = new Float32Array(V);
     var stepCount = 0;
+    var prevTotalEnergy = 0;
+    var lastDEdt = 0;
 
     function reset() {
       u.fill(0);
@@ -3050,7 +3091,170 @@
       uNext.fill(0);
       vel.fill(0);
       uIn.fill(0);
+      extDrive.fill(0);
       stepCount = 0;
+      prevTotalEnergy = 0;
+      lastDEdt = 0;
+    }
+
+    function clearExternalDrive() {
+      extDrive.fill(0);
+    }
+
+    function addExternalDrive(arr, scale) {
+      if (!arr || !arr.length) return;
+      var s = scale != null ? Number(scale) : 1.0;
+      var n = Math.min(V, arr.length);
+      for (var i = 0; i < n; i++) {
+        extDrive[i] = Math.fround(clamp(extDrive[i] + arr[i] * s, -1.5, 1.5));
+      }
+    }
+
+    // Forward two-way link (Trace -> Mesh): localized geodesic forcing from active
+    // trajectory points (BitWave / ItWave / Order-N / Klein V4 twins) onto the icosphere.
+    function injectTrajectoryDrive(points, cfg) {
+      cfg = cfg || {};
+      extDrive.fill(0);
+      if (!points || !points.length) return 0;
+      var chi = clamp(Number(cfg.foldCoupling != null ? cfg.foldCoupling : 0), -1, 1);
+      if (Math.abs(chi) <= 1e-4) return 0;
+      var R = Math.max(0.1, Number(cfg.R != null ? cfg.R : 1));
+      var rIn = clamp(Number(cfg.rIn != null ? cfg.rIn : 0.45), 0, R);
+      var rMid = 0.5 * (R + rIn);
+      var sigma = clamp(Number(cfg.spread != null ? cfg.spread : 0.34), 0.12, 0.95);
+      var inv2Sig2 = 1 / (2 * sigma * sigma);
+      var maxDist2 = sigma * sigma * 9;
+      var km = Number(cfg.kleinMorph != null ? cfg.kleinMorph : 0);
+      var useAnti = km >= 0.5 && (km < 1.5 || km >= 2.5);
+      var useConj = km >= 1.5;
+      var maxSamples = clamp(Math.round(cfg.maxSamples || 24), 4, 48);
+      var stride = Math.max(1, Math.floor(points.length / maxSamples));
+      var normCount = 0;
+
+      for (var p = 0; p < points.length; p += stride) {
+        var pt = points[p];
+        if (!pt || !pt.valid) continue;
+        var px = Number(pt.x || 0), py = Number(pt.y || 0), pz = Number(pt.z || 0);
+        var rad = Math.sqrt(px * px + py * py + pz * pz);
+        if (rad <= 1e-5) continue;
+        var dx = px / rad, dy = py / rad, dz = pz / rad;
+        // Signed radial excursion relative to hollow-shell midline (bounded in [-1, 1])
+        var deltaR = clamp((rad - rMid) / Math.max(0.1, R), -1, 1);
+        // Ensure a non-zero harmonic signature even when orbit sits right on midline
+        var ampBase = chi * (Math.abs(deltaR) > 0.08 ? deltaR : (0.35 * (dy >= 0 ? 1 : -1)));
+        normCount++;
+
+        for (var i = 0; i < V; i++) {
+          var vx = positions[i * 3], vy = positions[i * 3 + 1], vz = positions[i * 3 + 2];
+          var d0 = 2 - 2 * (dx * vx + dy * vy + dz * vz);
+          if (d0 < maxDist2) {
+            extDrive[i] += ampBase * Math.exp(-Math.max(0, d0) * inv2Sig2);
+          }
+          if (useConj) {
+            var dC = 2 - 2 * (dx * vx - dy * vy + dz * vz);
+            if (dC < maxDist2) {
+              extDrive[i] += 0.65 * ampBase * Math.exp(-Math.max(0, dC) * inv2Sig2);
+            }
+          }
+          if (useAnti) {
+            var dA = 2 - 2 * (-dx * vx - dy * vy - dz * vz);
+            if (dA < maxDist2) {
+              // Antipodal twin injects opposite polarity (epicenter dipole parity)
+              extDrive[i] -= 0.65 * ampBase * Math.exp(-Math.max(0, dA) * inv2Sig2);
+            }
+          }
+        }
+      }
+
+      if (normCount > 0) {
+        var inv = 1 / Math.sqrt(normCount);
+        var sumSq = 0;
+        for (var j = 0; j < V; j++) {
+          var vClamped = clamp(extDrive[j] * inv, -1.35, 1.35);
+          extDrive[j] = Math.fround(vClamped);
+          sumSq += vClamped * vClamped;
+        }
+        return Math.fround(Math.sqrt(sumSq / V));
+      }
+      return 0;
+    }
+
+    // Smooth C-infinity field & exact spherical tangent-plane gradient nabla_{S^2} u(r_hat)
+    function sampleFieldAndGrad(nx, ny, nz) {
+      var len = Math.sqrt(nx * nx + ny * ny + nz * nz);
+      if (len <= 1e-9) return { u: 0, gx: 0, gy: 0, gz: 0 };
+      var rx = nx / len, ry = ny / len, rz = nz / len;
+      var sig2 = 0.1764; // sigma = 0.42 rad on unit icosphere
+      var invSig2 = 1 / sig2;
+      var wSum = 0, uSum = 0;
+      var wx = 0, wy = 0, wz = 0;
+      var ux = 0, uy = 0, uz = 0;
+      for (var i = 0; i < V; i++) {
+        var vx = positions[i * 3], vy = positions[i * 3 + 1], vz = positions[i * 3 + 2];
+        var dot = rx * vx + ry * vy + rz * vz;
+        var dist2 = Math.max(0, 2 - 2 * dot);
+        if (dist2 > 1.8) continue; // > ~3.2 sigma cutoff
+        var w = Math.exp(-dist2 * 0.5 * invSig2);
+        var ui = u[i];
+        wSum += w;
+        uSum += w * ui;
+        wx += w * vx; wy += w * vy; wz += w * vz;
+        ux += w * ui * vx; uy += w * ui * vy; uz += w * ui * vz;
+      }
+      if (wSum <= 1e-12) return { u: 0, gx: 0, gy: 0, gz: 0 };
+      var uMean = uSum / wSum;
+      var invW = 1 / wSum;
+      // Exact quotient-rule R^3 gradient: (1/sigma^2) * (sum w_i (u_i - uMean) n_i) / sum w_i
+      var gx3 = invSig2 * (ux - uMean * wx) * invW;
+      var gy3 = invSig2 * (uy - uMean * wy) * invW;
+      var gz3 = invSig2 * (uz - uMean * wz) * invW;
+      // Project onto tangent plane orthogonal to r_hat
+      var radComp = gx3 * rx + gy3 * ry + gz3 * rz;
+      return {
+        u: Math.fround(uMean),
+        gx: Math.fround(gx3 - radComp * rx),
+        gy: Math.fround(gy3 - radComp * ry),
+        gz: Math.fround(gz3 - radComp * rz)
+      };
+    }
+
+    // Exact l = 0..4 spherical-harmonic modal energy decomposition of live mesh field u
+    function decomposeSH() {
+      var coeffs = new Float32Array(25);
+      var quadW = (4 * PI) / V;
+      for (var k = 0; k < 25; k++) {
+        var acc = 0;
+        for (var i = 0; i < V; i++) {
+          acc += u[i] * vertexSH[i * 25 + k];
+        }
+        coeffs[k] = Math.fround(acc * quadW);
+      }
+      var degE = [0, 0, 0, 0, 0];
+      var labels = ['Monopole', 'Dipole', 'Quadrupole', 'Octupole · Quadray', 'Hexadecapole'];
+      for (var d = 0; d < 25; d++) {
+        var l = SH_BAND_META[d].l;
+        degE[l] += coeffs[d] * coeffs[d];
+      }
+      var total = degE[0] + degE[1] + degE[2] + degE[3] + degE[4];
+      var shares = [0, 0, 0, 0, 0];
+      var domL = 0, domE = -1;
+      for (var li = 0; li < 5; li++) {
+        shares[li] = total > 1e-10 ? Math.fround(degE[li] / total) : (li === 0 ? 1 : 0);
+        if (degE[li] > domE) {
+          domE = degE[li];
+          domL = li;
+        }
+      }
+      return {
+        coeffs: coeffs,
+        energies: degE.map(function (v) { return Math.fround(v); }),
+        shares: shares,
+        totalEnergy: Math.fround(total),
+        dominantL: domL,
+        dominantLabel: labels[domL],
+        dominantShare: shares[domL],
+        dominantPct: Math.round(shares[domL] * 100)
+      };
     }
 
     function injectNode(idx, amp) {
@@ -3092,15 +3296,24 @@
       cfg = cfg || {};
       var mode = cfg.mode === 'diffusion' ? 'diffusion' : 'wave';
       var boundary = cfg.boundary === 'wavefold' ? 'wavefold' : 'osmosis';
+      var hasModeBlend = cfg.modeBlend != null && isFinite(Number(cfg.modeBlend));
+      var modeBlend = hasModeBlend ? clamp(Number(cfg.modeBlend), 0, 1) : (mode === 'diffusion' ? 1 : 0);
+      var hasBndBlend = cfg.boundaryBlend != null && isFinite(Number(cfg.boundaryBlend));
+      var boundaryBlend = hasBndBlend ? clamp(Number(cfg.boundaryBlend), 0, 1) : (boundary === 'wavefold' ? 1 : 0);
       var eta = clamp(Number(cfg.eta != null ? cfg.eta : 0.5), 0, 0.98);
       var visc = clamp(Number(cfg.viscosity != null ? cfg.viscosity : 0.03), 0, 0.4);
       var coupling = clamp(Number(cfg.coupling != null ? cfg.coupling : 0), 0, 0.18);
       var gRad = coupling * clamp(eta * eta, 0.02, 1.0);
+      var extGain = clamp(Number(cfg.externalGain != null ? cfg.externalGain : 0.095), 0, 0.16);
 
       // Guaranteed CFL-stable wave speed (max eigenvalue of degree-6 icosphere Laplacian <= 12)
       var cSpeed = clamp(Number(cfg.speed != null ? cfg.speed : 0.36), 0.05, 0.42);
       var c2 = cSpeed * cSpeed;
       var kappa = clamp(Number(cfg.diffusion != null ? cfg.diffusion : 0.08), 0.005, 0.12);
+
+      var dampOsmosis = 1.15 + 0.45 * eta;
+      var dampBlendFactor = dampOsmosis * (1 - boundaryBlend) + 0.65 * boundaryBlend;
+      var damp = clamp(visc * dampBlendFactor, 0, 0.45);
 
       for (var i = 0; i < V; i++) {
         var uC = u[i];
@@ -3110,23 +3323,28 @@
           negLu += u[nbrs[m]] - uC;
         }
         var radialDrive = gRad > 0 ? (gRad * (uIn[i] - uC)) : 0;
+        var extTerm = extDrive[i] !== 0 ? (extGain * extDrive[i]) : 0;
         var nextVal;
 
-        if (mode === 'diffusion') {
-          nextVal = uC + kappa * negLu + radialDrive - (visc * 0.15) * uC;
+        if (!hasModeBlend && mode === 'diffusion') {
+          nextVal = uC + kappa * negLu + radialDrive + extTerm - (visc * 0.15) * uC;
+        } else if (!hasModeBlend && mode === 'wave') {
+          nextVal = (2 * uC - (1 - damp) * uPrev[i] + c2 * negLu + radialDrive + extTerm) / (1 + damp);
         } else {
-          // Osmosis adds gentle radiation damping; Wavefold reflects energy inside the shell
-          var damp = clamp(visc * (boundary === 'osmosis' ? (1.15 + 0.45 * eta) : 0.65), 0, 0.45);
-          nextVal = (2 * uC - (1 - damp) * uPrev[i] + c2 * negLu + radialDrive) / (1 + damp);
+          var diffNext = uC + kappa * negLu + radialDrive + extTerm - (visc * 0.15) * uC;
+          var waveNext = (2 * uC - (1 - damp) * uPrev[i] + c2 * negLu + radialDrive + extTerm) / (1 + damp);
+          nextVal = (1 - modeBlend) * waveNext + modeBlend * diffNext;
         }
 
         // Strictly passive C1-smooth sine wavefolding (|f(x)| <= |x| everywhere)
-        if (boundary === 'wavefold' && Math.abs(nextVal) > 0.85) {
+        if (boundaryBlend > 0.01 && Math.abs(nextVal) > 0.85) {
           var foldT = 0.85;
           var foldW = 0.40;
           var sgn = nextVal >= 0 ? 1 : -1;
           var exc = Math.abs(nextVal) - foldT;
-          nextVal = sgn * (foldT + foldW * Math.sin(exc / foldW));
+          var folded = sgn * (foldT + foldW * Math.sin(exc / foldW));
+          var clamped = clamp(nextVal, -2.5, 2.5);
+          nextVal = clamped + boundaryBlend * (folded - clamped);
         } else {
           nextVal = clamp(nextVal, -2.5, 2.5);
         }
@@ -3140,7 +3358,15 @@
       u = uNext;
       uNext = tmp;
       stepCount++;
-      return { step: stepCount, vertexCount: V, edgeCount: E };
+
+      // Track total energy change for relaxation / pumping regime detection
+      var eNow = 0;
+      for (var ei = 0; ei < V; ei++) {
+        eNow += 0.5 * (u[ei] * u[ei] + vel[ei] * vel[ei]);
+      }
+      lastDEdt = Math.fround(eNow - prevTotalEnergy);
+      prevTotalEnergy = eNow;
+      return { step: stepCount, vertexCount: V, edgeCount: E, dEdt: lastDEdt };
     }
 
     function laplacianEnergy() {
@@ -3160,6 +3386,14 @@
         var au = Math.abs(ui);
         if (au > peak) peak = au;
       }
+      var totE = 0.5 * (pot + kin);
+      var regime = 'LOCKED';
+      if (totE > 1e-4) {
+        if (lastDEdt > 0.0025) regime = 'PUMPING';
+        else if (lastDEdt < -0.0025) regime = 'ANNEALING';
+        else if (0.5 * kin > 0.0015) regime = 'RINGING';
+        else regime = 'LOCKED';
+      }
       return {
         steps: stepCount,
         vertexCount: V,
@@ -3168,7 +3402,9 @@
         dirichletEnergy: Math.fround(dirichlet),
         kineticEnergy: Math.fround(0.5 * kin),
         potentialEnergy: Math.fround(0.5 * pot),
-        totalEnergy: Math.fround(0.5 * (pot + kin)),
+        totalEnergy: Math.fround(totE),
+        dEdt: lastDEdt,
+        regime: regime,
         meanVal: Math.fround(sum / V),
         peakAbs: Math.fround(peak)
       };
@@ -3184,13 +3420,244 @@
       adjacency: adj,
       getField: function () { return u; },
       getInnerField: function () { return uIn; },
+      getExternalDrive: function () { return extDrive; },
       getVelocity: function () { return vel; },
       reset: reset,
+      clearExternalDrive: clearExternalDrive,
+      addExternalDrive: addExternalDrive,
+      injectTrajectoryDrive: injectTrajectoryDrive,
+      sampleFieldAndGrad: sampleFieldAndGrad,
+      decomposeSH: decomposeSH,
       injectNode: injectNode,
       injectDirection: injectDirection,
       setInnerFromSH: setInnerFromSH,
       step: step,
       laplacianEnergy: laplacianEnergy
+    };
+  }
+
+  // Stage 5C-II: Two-way Back-Reaction (Mesh -> Trajectory) with Bipolar Fold Coupling chi in [-1, +1]
+  //   chi < 0 : Subtractive / Palindromic Nodal Folding — slides trajectory down -nabla(0.5 u^2) into quiet
+  //             nodal valleys (u -> 0) and pinches high-|u| regions inward toward cavity rail rIn.
+  //   chi > 0 : Additive / Constructive Crest Lock — climbs +nabla(0.5 u^2) onto antinodal ridges
+  //             and expands with the conductive shell surface R*(1 + beta*u).
+  //   chi == 0: Zero-allocation passthrough (100% backwards-compatible with free orbits).
+  function foldTrajectoryOnMesh(graph, state, points, opts) {
+    state = state || {};
+    opts = opts || {};
+    var chi = clamp(Number(opts.foldCoupling != null ? opts.foldCoupling : (state.foldCoupling || 0)), -1, 1);
+    var modes = (graph && typeof graph.decomposeSH === 'function') ? graph.decomposeSH() : null;
+    if (!graph || !points || !points.length || Math.abs(chi) <= 1e-4) {
+      return {
+        active: false,
+        points: points || [],
+        unwarpedPoints: points || [],
+        foldCoupling: 0,
+        polarity: 'FREE',
+        foldLock: {
+          score: 0,
+          pct: 0,
+          rmsDisplacement: 0,
+          maxDisplacement: 0,
+          couplingEnergy: 0,
+          residualDb: 0,
+          uRawRms: 0,
+          uFoldedRms: 0,
+          polarity: 'FREE'
+        },
+        modes: modes
+      };
+    }
+
+    var R = Math.max(0.1, Number(state.r != null ? state.r : 1));
+    var rIn = clamp(Number(state.rIn != null ? state.rIn : 0.45), 0, R);
+    var lam = clamp(Number(state.collapseLambda || 0), 0, 1);
+    var zFlat = Math.max(0.004, 1 - lam);
+    var absChi = Math.abs(chi);
+    var pol = chi >= 0 ? 1 : -1;
+    var polarityLabel = pol > 0 ? 'CREST-LOCK' : 'NODAL-FOLD';
+    var minRad = Math.max(0.04, rIn * 0.25);
+    var maxRad = R * 1.85;
+
+    var out = new Array(points.length);
+    var validCount = 0;
+    var sumDisp2 = 0, maxDisp = 0;
+    var sumCoupE = 0;
+    var sumURaw2 = 0, sumUFold2 = 0;
+    var sumRadErr2 = 0;
+
+    for (var i = 0; i < points.length; i++) {
+      var pt = points[i];
+      if (!pt || !pt.valid) {
+        out[i] = pt;
+        continue;
+      }
+      var x = Number(pt.x || 0), y = Number(pt.y || 0), z = Number(pt.z || 0);
+      var rad = Math.sqrt(x * x + y * y + z * z);
+      if (rad <= 1e-5) {
+        out[i] = { x: Math.fround(x), y: Math.fround(y), z: Math.fround(z), valid: true };
+        if (pt.i !== undefined) { out[i].i = pt.i; out[i].q = pt.q; }
+        continue;
+      }
+      var rx = x / rad, ry = y / rad, rz = z / rad;
+      var s = graph.sampleFieldAndGrad(rx, ry, rz);
+      var uVal = s.u;
+      sumURaw2 += uVal * uVal;
+
+      // Radial target:
+      //   Crest-lock (+): expands with conductive crest R * (1 + 0.16 * u)
+      //   Nodal-fold (-): high |u| pinches inward toward cavity rIn, quiet nodes (u ~ 0) stay at shell equilibrium
+      var rTarget = pol > 0
+        ? (R * (1 + 0.16 * uVal))
+        : (rad - Math.min(0.65, Math.abs(uVal) * 0.42) * (rad - rIn));
+      var rNew = clamp(rad + absChi * 0.48 * (rTarget - rad), minRad, maxRad);
+
+      // Tangential Chladni folding along +/- nabla_{S^2}(0.5 u^2) = +/- u * nabla_{S^2} u
+      var tGain = 0.26 * absChi * pol;
+      var tx = rx + tGain * uVal * s.gx;
+      var ty = ry + tGain * uVal * s.gy;
+      var tz = rz + tGain * uVal * s.gz;
+      var tLen = Math.sqrt(tx * tx + ty * ty + tz * tz);
+      if (tLen > 1e-9) {
+        tx /= tLen; ty /= tLen; tz /= tLen;
+      } else {
+        tx = rx; ty = ry; tz = rz;
+      }
+
+      var nx = Math.fround(tx * rNew);
+      var ny = Math.fround(ty * rNew);
+      var nz = Math.fround(tz * rNew * (lam > 1e-4 ? zFlat : 1));
+
+      var sAfter = graph.sampleFieldAndGrad(tx, ty, tz);
+      sumUFold2 += sAfter.u * sAfter.u;
+
+      var dx = nx - x, dy = ny - y, dz = nz - z;
+      var d2 = dx * dx + dy * dy + dz * dz;
+      var d = Math.sqrt(d2);
+      sumDisp2 += d2;
+      if (d > maxDisp) maxDisp = d;
+      var rErr = rTarget - rNew;
+      sumRadErr2 += rErr * rErr;
+      sumCoupE += 0.5 * absChi * (rTarget - rad) * (rTarget - rad);
+      validCount++;
+
+      var np = { x: nx, y: ny, z: nz, valid: true };
+      if (pt.i !== undefined) { np.i = pt.i; np.q = pt.q; }
+      out[i] = np;
+    }
+
+    var invN = validCount > 0 ? (1 / validCount) : 0;
+    var rmsDisp = Math.sqrt(sumDisp2 * invN);
+    var uRawRms = Math.sqrt(sumURaw2 * invN);
+    var uFoldRms = Math.sqrt(sumUFold2 * invN);
+    var radErrRms = Math.sqrt(sumRadErr2 * invN) / R;
+
+    // Fold Lock score in [0, 1]: rewards low nodal residual (when chi<0) or high crest alignment (when chi>0)
+    var fieldGain = pol < 0
+      ? (uRawRms > 1e-5 ? clamp(1 - (uFoldRms / (uRawRms + 1e-5)), 0, 1) : 1)
+      : (uRawRms > 1e-5 ? clamp(uFoldRms / (uRawRms + 1e-5), 0, 1.5) / 1.5 : 0.5);
+    var radialAlign = 1 / (1 + radErrRms * 2.5);
+    var score = clamp(0.55 * radialAlign + 0.45 * fieldGain, 0, 1);
+    var residualDb = radErrRms > 1e-6 ? (20 * Math.log10(radErrRms)) : -60;
+
+    return {
+      active: true,
+      points: out,
+      unwarpedPoints: points,
+      foldCoupling: Math.fround(chi),
+      polarity: polarityLabel,
+      foldLock: {
+        score: Math.fround(score),
+        pct: Math.round(score * 100),
+        rmsDisplacement: Math.fround(rmsDisp),
+        maxDisplacement: Math.fround(maxDisp),
+        couplingEnergy: Math.fround(sumCoupE * invN),
+        residualDb: Math.fround(clamp(residualDb, -60, 20)),
+        uRawRms: Math.fround(uRawRms),
+        uFoldedRms: Math.fround(uFoldRms),
+        polarity: polarityLabel
+      },
+      modes: modes
+    };
+  }
+
+  // Stage 5C-III: Cross-Dimensional Two-Way Bridge (3D Conductive Mesh + Trace <-> 2D Eikonal Tank)
+  //   Downward: 3D trajectory crossings near the Archimedes slice plane z0 inject ripples into 2D Tank.
+  //   Upward:   2D Tank wavefront along the cavity/shell ring couples into the 3D Mesh latitude band z0.
+  function coupleMeshToTank(tank, graph, state, points, opts) {
+    state = state || {};
+    opts = opts || {};
+    var chi = clamp(Number(opts.foldCoupling != null ? opts.foldCoupling : (state.foldCoupling || 0)), -1, 1);
+    var tankExcite = clamp(Number(opts.tankExcite != null ? opts.tankExcite : (state.tankExcite || 0)), -1, 1);
+    var activeStrength = Math.max(Math.abs(chi), Math.abs(tankExcite));
+    if (!tank || !graph || activeStrength <= 1e-4) {
+      return { active: false, crossings: 0, meshToTankInjections: 0, tankToMeshRms: 0 };
+    }
+
+    var R = Math.max(0.1, Number(state.r != null ? state.r : 1));
+    var rIn = clamp(Number(state.rIn != null ? state.rIn : 0.45), 0, R);
+    var eta = clamp(rIn / R, 0.05, 0.96);
+    var zNorm = clamp(Number(opts.zNorm != null ? opts.zNorm : (state.archimedesZNorm || 0)), -1, 1);
+    var z0 = zNorm * R;
+    var bandHalf = 0.28 * R;
+    var archMode = opts.archSpecMode || state.archSpecMode || 'null';
+    var archSign = archMode === 'null' ? -1 : 1;
+
+    // 1. Downward (3D Trace -> 2D Eikonal Tank): crossings near z = z0 drop CFL-safe pulses
+    var crossings = 0;
+    var injections = 0;
+    if (points && points.length && typeof tank.injectPulse === 'function') {
+      var stride = Math.max(1, Math.floor(points.length / 32));
+      var driveAmp = clamp((chi !== 0 ? chi : tankExcite) * 0.22, -0.35, 0.35);
+      for (var i = 0; i < points.length && injections < 6; i += stride) {
+        var pt = points[i];
+        if (!pt || !pt.valid) continue;
+        var dz = Math.abs((pt.z || 0) - z0);
+        if (dz <= bandHalf) {
+          crossings++;
+          var nx = clamp((pt.x || 0) / R, -0.92, 0.92);
+          var ny = clamp((pt.y || 0) / R, -0.92, 0.92);
+          var weight = 1 - (dz / bandHalf);
+          tank.injectPulse(nx, ny, driveAmp * weight, 0.11);
+          injections++;
+        }
+      }
+    }
+
+    // 2. Upward (2D Eikonal Tank -> 3D Conductive Mesh latitude band near zNorm)
+    var gridN = tank.size || 0;
+    var tField = typeof tank.getField === 'function' ? tank.getField() : null;
+    var V = graph.vertexCount || 0;
+    var pos = graph.positions;
+    var tankToMeshRms = 0;
+    if (gridN > 4 && tField && V > 0 && pos && typeof graph.addExternalDrive === 'function') {
+      var upArr = new Float32Array(V);
+      var sumSq = 0, hitV = 0;
+      var half = (gridN - 1) * 0.5;
+      var rhoSample = clamp(0.5 * (eta + 0.92), 0.25, 0.92);
+      for (var v = 0; v < V; v++) {
+        var vx = pos[v * 3], vy = pos[v * 3 + 1], vz = pos[v * 3 + 2];
+        var latDist = Math.abs(vz - zNorm);
+        if (latDist > 0.52) continue;
+        var latW = Math.exp(-(latDist * latDist) / (2 * 0.22 * 0.22));
+        var phi = Math.atan2(vy, vx);
+        var gx = clamp(Math.round(half + rhoSample * Math.cos(phi) * half), 0, gridN - 1);
+        var gy = clamp(Math.round(half + rhoSample * Math.sin(phi) * half), 0, gridN - 1);
+        var tv = tField[gy * gridN + gx] || 0;
+        var contrib = archSign * activeStrength * 0.55 * latW * tv;
+        upArr[v] = Math.fround(clamp(contrib, -1.0, 1.0));
+        sumSq += upArr[v] * upArr[v];
+        hitV++;
+      }
+      graph.addExternalDrive(upArr, 1.0);
+      tankToMeshRms = hitV > 0 ? Math.sqrt(sumSq / hitV) : 0;
+    }
+
+    return {
+      active: true,
+      crossings: crossings,
+      meshToTankInjections: injections,
+      tankToMeshRms: Math.fround(tankToMeshRms)
     };
   }
 
@@ -3202,25 +3669,90 @@
     var R = Math.max(0.1, Number(state.r != null ? state.r : 1));
     var rIn = clamp(Number(state.rIn != null ? state.rIn : 0), 0, R);
     var eta = rIn / R;
-    var sigma = clamp(Math.round(Number(state.sentinelOctave || 0)), -6, 6);
+    var sigma = clamp(Math.round(Number(state.sentinelOctave || 0)), -24, 64);
+    var transferSigma = clamp(sigma, -12, 12);
     var mode = (opts.mode || state.conductiveMode) === 'diffusion' ? 'diffusion' : 'wave';
     var boundary = (opts.boundary || state.conductiveBoundary) === 'wavefold' ? 'wavefold' : 'osmosis';
-    var viscosity = opts.viscosity != null ? Number(opts.viscosity) : 0.028;
-    var coupling = opts.coupling != null ? Number(opts.coupling) : 0.09;
+    var hold = opts.hold != null
+      ? !!opts.hold
+      : ((state.conductiveHoldGate != null && Number(state.conductiveHoldGate) >= 0.5) || !!state.conductiveHold);
+    var meshExcite = clamp(Number(opts.meshExcite != null ? opts.meshExcite : (state.meshExcite || 0)), -1, 1);
+    var viscosity = clamp(
+      opts.viscosity != null ? Number(opts.viscosity)
+      : (state.conductiveViscosity != null ? Number(state.conductiveViscosity) : 0.028),
+      0.002, 0.16
+    );
+    var coupling = clamp(
+      opts.coupling != null ? Number(opts.coupling)
+      : (state.conductiveCoupling != null ? Number(state.conductiveCoupling) : 0.09),
+      0, 0.18
+    );
 
-    var spec = opts.spectrum || sphericalHarmonicSpectrum(state, { maxL: 4, samples: 128 });
-    var transfer = shellMultipoleTransfer(spec.coeffs, eta, sigma);
+    var spec = opts.spectrum || sphericalHarmonicSpectrum(state, { maxL: 4, samples: 128, points: opts.points });
+    var transfer = shellMultipoleTransfer(spec.coeffs, eta, transferSigma);
     var ssMesh = stateSpaceScale(state);
-    var effCoupling = clamp(coupling * ssMesh.radiancePotential, 0.02, 0.18);
+    var effCoupling = coupling <= 1e-6 ? 0 : clamp(coupling * ssMesh.radiancePotential, 0.005, 0.18);
     var effSpeed = clamp(0.35 * ssMesh.pdeStepScale, 0.06, 0.42);
     var effDiff = clamp(0.075 * ssMesh.pdeStepScale, 0.008, 0.12);
+    var shouldStep = opts.step != null ? (opts.step !== false) : (!state.staticMode && !hold);
+    var foldCoupling = clamp(
+      opts.foldCoupling != null ? Number(opts.foldCoupling) : Number(state.foldCoupling || 0),
+      -1, 1
+    );
+    var modeBlend = opts.modeBlend != null
+      ? clamp(Number(opts.modeBlend), 0, 1)
+      : (state.conductiveModeBlend != null ? clamp(Number(state.conductiveModeBlend), 0, 1) : null);
+    var boundaryBlend = opts.boundaryBlend != null
+      ? clamp(Number(opts.boundaryBlend), 0, 1)
+      : (state.conductiveBoundaryBlend != null ? clamp(Number(state.conductiveBoundaryBlend), 0, 1) : null);
 
+    var traceDriveRms = 0;
+    var tankBridge = null;
     if (graph) {
       graph.setInnerFromSH(transfer.inner);
-      if (opts.step !== false) {
+      if (typeof graph.injectTrajectoryDrive === 'function') {
+        if (Math.abs(foldCoupling) > 1e-4 && opts.points && opts.points.length) {
+          traceDriveRms = graph.injectTrajectoryDrive(opts.points, {
+            R: R,
+            rIn: rIn,
+            foldCoupling: foldCoupling,
+            kleinMorph: state.kleinMorph || 0,
+            archSpecMode: state.archSpecMode || 'null'
+          });
+        } else if (typeof graph.clearExternalDrive === 'function') {
+          graph.clearExternalDrive();
+        }
+      }
+      if (opts.tank && (Math.abs(foldCoupling) > 1e-4 || Math.abs(state.tankExcite || 0) > 1e-4)) {
+        tankBridge = coupleMeshToTank(opts.tank, graph, state, opts.points, {
+          foldCoupling: foldCoupling,
+          zNorm: state.archimedesZNorm || 0,
+          archSpecMode: state.archSpecMode || 'null'
+        });
+      }
+      // Trajectory-guided automated 3D impulse / virtual bow (replaces manual Shift+Click / Ping;
+      // also stacks static Dirichlet tension while Hold Gate is active!)
+      if (Math.abs(meshExcite) > 0.02 && typeof graph.injectDirection === 'function') {
+        var mx = 0.577, my = 0.577, mz = 0.577;
+        var srcPts = opts.points || state.points;
+        if (srcPts && srcPts.length > 2) {
+          var mIdx = clamp(Math.round(frac(Number(playT || 0)) * (srcPts.length - 1)), 0, srcPts.length - 1);
+          var mp = srcPts[mIdx];
+          if (mp && mp.valid) {
+            var mRad = Math.sqrt((mp.x || 0) * (mp.x || 0) + (mp.y || 0) * (mp.y || 0) + (mp.z || 0) * (mp.z || 0));
+            if (mRad > 1e-4) {
+              mx = mp.x / mRad; my = mp.y / mRad; mz = mp.z / mRad;
+            }
+          }
+        }
+        graph.injectDirection(mx, my, mz, meshExcite * 0.24, 0.30);
+      }
+      if (shouldStep) {
         graph.step({
           mode: mode,
           boundary: boundary,
+          modeBlend: modeBlend,
+          boundaryBlend: boundaryBlend,
           eta: eta,
           viscosity: viscosity,
           coupling: effCoupling,
@@ -3231,16 +3763,49 @@
     }
     var metrics = graph ? graph.laplacianEnergy() : {
       steps: 0, vertexCount: 0, edgeCount: 0, faceCount: 0,
-      dirichletEnergy: 0, kineticEnergy: 0, potentialEnergy: 0, totalEnergy: 0, meanVal: 0, peakAbs: 0
+      dirichletEnergy: 0, kineticEnergy: 0, potentialEnergy: 0, totalEnergy: 0,
+      dEdt: 0, regime: 'LOCKED', meanVal: 0, peakAbs: 0
     };
+    var modes = (graph && typeof graph.decomposeSH === 'function') ? graph.decomposeSH() : null;
+    var radialFluxMean = 0;
+    if (graph && graph.vertexCount > 0) {
+      var uFld = graph.getField();
+      var uInFld = graph.getInnerField();
+      var fSum = 0;
+      for (var fi = 0; fi < graph.vertexCount; fi++) {
+        fSum += Math.abs(uInFld[fi] - uFld[fi]);
+      }
+      radialFluxMean = fSum / graph.vertexCount;
+    }
+    var potentialNorm = clamp(Math.tanh(Math.max(0, metrics.dirichletEnergy) * 0.14), 0, 1);
+    var kineticNorm = clamp(Math.tanh(Math.max(0, metrics.kineticEnergy) * 0.70), 0, 1);
+    var fluxNorm = clamp(Math.tanh(Math.max(0, radialFluxMean) * 0.85), 0, 1);
+    var glassHeat = clamp(0.42 * potentialNorm + 0.43 * kineticNorm + 0.30 * fluxNorm, 0, 1);
+    var glassPolarity = clamp(metrics.meanVal || 0, -1, 1);
+
     return {
       eta: Math.fround(eta),
       mode: mode,
       boundary: boundary,
+      hold: hold,
+      viscosity: Math.fround(viscosity),
+      coupling: Math.fround(coupling),
       spectrum: spec,
       transfer: transfer,
       metrics: metrics,
+      radialFluxMean: Math.fround(radialFluxMean),
+      potentialNorm: Math.fround(potentialNorm),
+      kineticNorm: Math.fround(kineticNorm),
+      fluxNorm: Math.fround(fluxNorm),
+      glassHeat: Math.fround(glassHeat),
+      glassPolarity: Math.fround(glassPolarity),
       dominantBand: spec.dominantBand,
+      modes: modes,
+      dEdt: metrics.dEdt != null ? metrics.dEdt : 0,
+      regime: metrics.regime || 'LOCKED',
+      foldCoupling: Math.fround(foldCoupling),
+      traceDriveRms: Math.fround(traceDriveRms),
+      tankBridge: tankBridge,
       quadrayPct: Math.round((spec.quadrayAlignment || 0) * 100),
       transmissionPct: Math.round((transfer.transmissionRatio || 0) * 100),
       radiancePotential: ssMesh.radiancePotential,
@@ -4098,15 +4663,303 @@
   // BitWave's BITWAVE-SEED-CALCULUS.md (2D/1D cyclic Z_4 phase ladder rol(R_W, W/4)^4 = R_W,
   // permanent Base-16 (Y) x 4-Bit (X) dual radix, Gray spatial derivative Delta_x & Natural Fold Delta_W).
 
-  function bitwaveSineHex(widthBits) {
+  // Multi-cycle, phase-aware BitWave wave family generator matching BitWave's 03 // OPERATE presets:
+  // shapes: 'sine' | 'cosine' | 'tri' | 'sawUp' | 'sawDown' | 'square' across W in [8..256] bits.
+  // Default (shape='sine', cycles=1, phaseRad=0) reproduces canonical 64b '8ADEFEDA85210125' bit-for-bit;
+  // default (shape='cosine', cycles=1, phaseRad=0) reproduces exact Rung-1 'FEDA852101258ADE' bit-for-bit.
+  function bitwaveWaveHex(shape, widthBits, cycles, phaseRad) {
     var W = clamp(Math.round(Number(widthBits || 64)), 8, 256);
     var M = Math.max(2, Math.floor(W / 4));
+    var cyc = (typeof cycles === 'number' && isFinite(cycles)) ? cycles : 1;
+    var ph = (typeof phaseRad === 'number' && isFinite(phaseRad)) ? phaseRad : 0;
+    var kind = String(shape || 'sine');
     var hex = '';
     for (var j = 0; j < M; j++) {
-      var v = clamp(Math.round(7.5 + 7.5 * Math.sin((TAU * j) / M)), 0, 15);
+      var u = j / M;
+      var ang = TAU * cyc * u + ph;
+      var raw;
+      if (kind === 'cosine' || kind === 'cos') {
+        raw = Math.cos(ang);
+      } else if (kind === 'tri' || kind === 'triangle') {
+        raw = triCompat(cyc * u + ph / TAU);
+      } else if (kind === 'sawUp' || kind === 'saw_up' || kind === 'saw') {
+        raw = sawCompat(cyc * u + ph / TAU);
+      } else if (kind === 'sawDown' || kind === 'saw_down') {
+        raw = -sawCompat(cyc * u + ph / TAU);
+      } else if (kind === 'square' || kind === 'sq') {
+        raw = Math.sin(ang) >= 0 ? 1 : -1;
+      } else {
+        raw = Math.sin(ang);
+      }
+      // Guard IEEE-754 trig zero-crossing noise (e.g. cos(3π/2) = -1.83e-16) so exact zeros hit 0x8 pivot cleanly
+      if (Math.abs(raw) < 1e-12) raw = 0;
+      var v = clamp(Math.round(7.5 + 7.5 * raw), 0, 15);
       hex += v.toString(16).toUpperCase();
     }
     return hex;
+  }
+
+  function bitwaveSineHex(widthBits, cycles, phaseRad) {
+    return bitwaveWaveHex('sine', widthBits, cycles, phaseRad);
+  }
+
+  function bitwaveCosineHex(widthBits, cycles, phaseRad) {
+    return bitwaveWaveHex('cosine', widthBits, cycles, phaseRad);
+  }
+
+  // Matched quadrature + differential BitWave register pair at any cycle speed & phase
+  function bitwaveWavePair(widthBits, cycles, phaseRad, opts) {
+    opts = opts || {};
+    var W = clamp(Math.round(Number(widthBits || 64)), 8, 256);
+    W = Math.max(8, Math.floor(W / 4) * 4);
+    var M = W / 4;
+    var nyq = M / 2;
+    var cyc = (typeof cycles === 'number' && isFinite(cycles)) ? cycles : 1;
+    var ph = (typeof phaseRad === 'number' && isFinite(phaseRad)) ? phaseRad : 0;
+    var sinHex = bitwaveSineHex(W, cyc, ph);
+    var cosHex = bitwaveCosineHex(W, cyc, ph);
+    var mask = (1n << BigInt(W)) - 1n;
+    var sBig = BigInt('0x' + sinHex) & mask;
+    var cBig = BigInt('0x' + cosHex) & mask;
+    var antiSin = (~sBig) & mask;
+    var antiCos = (~cBig) & mask;
+    var diffSub = (sBig - cBig + (1n << BigInt(W))) & mask;
+    var diffXor = sBig ^ cBig;
+    var sumAdd = (sBig + cBig) & mask;
+    return {
+      widthBits: W,
+      nibbles: M,
+      nyquistCycles: nyq,
+      cycles: Math.fround(cyc),
+      aliased: Math.abs(cyc) > nyq,
+      phaseRad: Math.fround(ph),
+      sinHex: sinHex,
+      cosHex: cosHex,
+      antiSinHex: bigToHexPad(antiSin, M),
+      antiCosHex: bigToHexPad(antiCos, M),
+      diffSubHex: bigToHexPad(diffSub, M),
+      diffXorHex: bigToHexPad(diffXor, M),
+      sumAddHex: bigToHexPad(sumAdd, M)
+    };
+  }
+
+  // Pure Bitwise Octave-Tiling & Stride-(2^k) Decimation Identity across register widths W in {8,16,32,64,128,256}:
+  //   R_W^(2^k)[j] === R_W[(2^k * j) mod M] === R_{W / 2^k} * ((2^W - 1) / (2^(W / 2^k) - 1))
+  // Steps any root sine/cosine/shape (or arbitrary hex register) evenly up the harmonic octaves
+  // using pure integer decimation & repunit multiplication — zero trig drift, exact root-note coherence.
+  var BW_VALID_WIDTHS = [8, 16, 32, 64, 128, 256];
+
+  function snapBitwaveWidth(bits) {
+    var b = Number(bits || 64);
+    for (var i = 0; i < BW_VALID_WIDTHS.length; i++) {
+      if (BW_VALID_WIDTHS[i] >= b) return BW_VALID_WIDTHS[i];
+    }
+    return 256;
+  }
+
+  function bitwaveOctaveFamily(hexOrShape, widthBits, octaveShift, opts) {
+    opts = opts || {};
+    var W = snapBitwaveWidth(widthBits || 64);
+    var M = W / 4;
+    var maxOctave = Math.round(Math.log2(W / 8));
+    var reqOct = Math.max(0, Math.round(Number(octaveShift || 0)));
+    var k = clamp(reqOct, 0, maxOctave);
+    var phaseRad = (typeof opts.phaseRad === 'number' && isFinite(opts.phaseRad)) ? opts.phaseRad : 0;
+
+    var shapeNames = { sine: 1, sin: 1, cosine: 1, cos: 1, tri: 1, triangle: 1, sawUp: 1, saw_up: 1, saw: 1, sawDown: 1, saw_down: 1, square: 1, sq: 1 };
+    var isShape = typeof hexOrShape === 'string' && !!shapeNames[hexOrShape];
+    var shape = isShape ? hexOrShape : 'custom';
+
+    var rootHex, cosRootHex;
+    var customAtomHex = null;
+    if (isShape) {
+      rootHex = bitwaveWaveHex(shape, W, 1, phaseRad);
+      // Quadrature +90 deg partner (+pi/2) of the root wave shape
+      cosRootHex = bitwaveWaveHex(shape, W, 1, phaseRad + PI * 0.5);
+    } else {
+      var clean = String(hexOrShape || bitwaveSineHex(W, 1, phaseRad))
+        .replace(/^0[xX]/, '').replace(/[^0-9a-fA-F]/g, '').toUpperCase();
+      if (!clean.length) clean = bitwaveSineHex(W, 1, phaseRad);
+      // If a compact atomic motif (e.g. 'E7' = 8b, '8DFD8202' = 32b) was supplied directly,
+      // preserve it as the exact atom at its native width so tiling never aliases it!
+      if (clean.length < M && M % clean.length === 0) {
+        customAtomHex = clean;
+        rootHex = clean.repeat(M / clean.length);
+      } else if (clean.length > M) {
+        rootHex = clean.slice(0, M);
+      } else {
+        rootHex = clean.padEnd(M, '8');
+      }
+      var qBits = Math.max(4, Math.floor(W / 4));
+      cosRootHex = bigToHexPad(bigRol(BigInt('0x' + rootHex), qBits, W), M);
+    }
+
+    function buildOctaveRung(oct) {
+      var stride = 1 << oct;            // 2^oct cycles per W-bit register
+      var atomNibbles = M / stride;     // m = M / 2^oct >= 2
+      var atomBits = atomNibbles * 4;   // w = W / 2^oct >= 8
+      var atomHex = '';
+      var cosAtomHex = '';
+      if (customAtomHex && customAtomHex.length === atomNibbles) {
+        atomHex = customAtomHex;
+        var aQBits = Math.max(4, Math.floor(atomBits / 4));
+        cosAtomHex = bigToHexPad(bigRol(BigInt('0x' + atomHex), aQBits, atomBits), atomNibbles);
+      } else {
+        for (var j = 0; j < atomNibbles; j++) {
+          var idx = (j * stride) % M;
+          atomHex += rootHex.charAt(idx);
+          cosAtomHex += cosRootHex.charAt(idx);
+        }
+      }
+      var bigW = BigInt(W);
+      var bigAtomW = BigInt(atomBits);
+      var repunitBig = ((1n << bigW) - 1n) / ((1n << bigAtomW) - 1n);
+      var tiledBig = BigInt('0x' + atomHex) * repunitBig;
+      var cosTiledBig = BigInt('0x' + cosAtomHex) * repunitBig;
+      var maskW = (1n << bigW) - 1n;
+      var notTiledBig = (~tiledBig) & maskW;
+      var diffSubBig = (tiledBig - notTiledBig + (1n << bigW)) & maskW;
+      return {
+        octave: oct,
+        cycles: stride,
+        atomBits: atomBits,
+        atomNibbles: atomNibbles,
+        atomHex: atomHex,
+        cosAtomHex: cosAtomHex,
+        repunitHex: bigToHexPad(repunitBig, M),
+        tiledHex: bigToHexPad(tiledBig, M),
+        cosTiledHex: bigToHexPad(cosTiledBig, M),
+        complementHex: bigToHexPad(notTiledBig, M),
+        complementDiffHex: bigToHexPad(diffSubBig, M),
+        harmonicValid: atomBits >= 8
+      };
+    }
+
+    var octaves = [];
+    for (var oi = 0; oi <= maxOctave; oi++) {
+      octaves.push(buildOctaveRung(oi));
+    }
+    var active = octaves[k];
+    return {
+      shape: shape,
+      widthBits: W,
+      nibbles: M,
+      maxOctave: maxOctave,
+      requestedOctave: reqOct,
+      octave: k,
+      overNyquist: reqOct > maxOctave,
+      cycles: active.cycles,
+      atomBits: active.atomBits,
+      atomNibbles: active.atomNibbles,
+      rootHex: rootHex,
+      atomHex: active.atomHex,
+      cosAtomHex: active.cosAtomHex,
+      repunitHex: active.repunitHex,
+      tiledHex: active.tiledHex,
+      cosTiledHex: active.cosTiledHex,
+      complementHex: active.complementHex,
+      complementDiffHex: active.complementDiffHex,
+      octaves: octaves
+    };
+  }
+
+  // Unified Dyadic Exponent Pipeline: Sentinel σ, Floor T ζ (+ Ξ=1), Clef m (+ LCS), and per-LFO Clef
+  // Bridges Chime's 4 independent power-of-2 octave registers -> BitWave octave-tiled family -> ItWave T-window.
+  function dyadicScaleState(state, opts) {
+    state = state || {};
+    opts = opts || {};
+    var sss = stateSpaceScale(state, opts);
+    var sigma = sss.sigma;
+    var zeta = sss.timeOct;
+    var clefM = clamp(Math.round(Number(opts.clefRoundM != null ? opts.clefRoundM : (state.clefRoundM || 0))), 0, 12);
+    var lfoClef = clamp(Math.round(Number(opts.lfoClef != null ? opts.lfoClef : 0)), -4, 4);
+    var lcsReduce = opts.lcsReduce != null ? !!opts.lcsReduce : !!state.lcsReduce;
+
+    var n = Math.max(1, Math.round(Number(state.n != null ? state.n : 3)));
+    var m = Math.max(1, Math.round(Number(state.m != null ? state.m : 2)));
+    var k = Math.max(1, Math.round(Number(state.k != null ? state.k : 1)));
+    var lcs = lowestCommonStructure(n, m, k, { roundM: clefM, useN: true, useM: true, useK: true });
+
+    var f = (typeof state.f === 'number' && isFinite(state.f)) ? state.f : 1.0;
+    var harmonicMul = Math.pow(2, clefM);
+    var lfoMul = Math.pow(2, lfoClef);
+    var effectiveCycles = f * harmonicMul;
+    var slotDur = opts.slotDur != null
+      ? clamp(Number(opts.slotDur), 0.01, 60)
+      : (state.floorZoomLog != null ? floorZoomSec(state.floorZoomLog) : 0.25);
+
+    // Smallest BitWave power-of-2 width whose Nyquist (M/2 = W/8) holds effectiveCycles without aliasing
+    var minNeededBits = Math.max(8, Math.ceil(Math.max(1, effectiveCycles)) * 8);
+    var recommendedWidthBits = snapBitwaveWidth(minNeededBits);
+    var widthBits = snapBitwaveWidth(opts.widthBits || 64);
+    var shape = opts.shape || 'sine';
+    var phaseRad = (typeof opts.phaseRad === 'number' && isFinite(opts.phaseRad))
+      ? opts.phaseRad
+      : Number(state.phaseRad || 0);
+    var octFam = bitwaveOctaveFamily(shape, widthBits, clefM, { phaseRad: phaseRad });
+
+    return {
+      sigma: sigma,
+      zeta: zeta,
+      xi: sss.xi,
+      xiLock: !!sss.xiLockActive,
+      log2Xi: sss.log2Xi,
+      radiancePotential: sss.radiancePotential,
+      clefM: clefM,
+      harmonicMul: harmonicMul,
+      lfoClef: lfoClef,
+      lfoMul: lfoMul,
+      lcsReduce: lcsReduce,
+      lcsGcd: lcs.gcd,
+      ratios: {
+        n: n, m: m, k: k,
+        mEff: lcs.mEff,
+        nPrim: lcs.nPrim, mPrim: lcs.mPrim, kPrim: lcs.kPrim,
+        period: lcs.maxPrimitive
+      },
+      f: Math.fround(f),
+      effectiveCycles: Math.fround(effectiveCycles),
+      bitwave: {
+        widthBits: widthBits,
+        recommendedWidthBits: recommendedWidthBits,
+        nyquistCycles: widthBits / 8,
+        aliased: effectiveCycles > (widthBits / 8),
+        octave: octFam.octave,
+        maxOctave: octFam.maxOctave,
+        atomBits: octFam.atomBits,
+        atomHex: octFam.atomHex,
+        cosAtomHex: octFam.cosAtomHex,
+        repunitHex: octFam.repunitHex,
+        tiledHex: octFam.tiledHex,
+        cosTiledHex: octFam.cosTiledHex
+      },
+      itwave: {
+        slotDur: Math.fround(slotDur),
+        floorSpeed: sss.xi,
+        pitchOctaveShift: sigma,
+        harmonicMul: harmonicMul,
+        lcsPeriod: lcs.maxPrimitive,
+        lfoMul: lfoMul
+      }
+    };
+  }
+
+  // Bijective mapping from Chime state (Freq f, Clef m, Phase phi) -> cycle- & phase-matched BitWave pair
+  function bitwaveMatchState(state, opts) {
+    state = state || {};
+    opts = opts || {};
+    var W = clamp(Math.round(Number(opts.widthBits || 64)), 8, 256);
+    var f = (typeof state.f === 'number' && isFinite(state.f)) ? state.f : 1;
+    var clefM = clamp(Math.round(Number(state.clefRoundM || 0)), 0, 12);
+    var mul = opts.useClef === false ? 1 : Math.pow(2, clefM);
+    var cycles = (opts.cycles != null && isFinite(Number(opts.cycles))) ? Number(opts.cycles) : (f * mul);
+    var phaseRad = (typeof opts.phaseRad === 'number' && isFinite(opts.phaseRad))
+      ? opts.phaseRad
+      : (Number(state.phaseRad || 0));
+    var pair = bitwaveWavePair(W, cycles, phaseRad, opts);
+    pair.f = Math.fround(f);
+    pair.clefRoundM = clefM;
+    return pair;
   }
 
   function bigRol(val, shiftBits, widthBits) {
@@ -4254,6 +5107,8 @@
     var rIn = clamp(Number(state.rIn != null ? state.rIn : 0), 0, R * 2.5);
     var lam = clamp(Number(state.collapseLambda != null ? state.collapseLambda : 0), 0, 1);
     var kap = clamp(Number(state.attractKappa != null ? state.attractKappa : 0), 0, 1);
+    var mu = clamp(Number(state.itwaveMorph != null ? state.itwaveMorph : 0), 0, 1);
+    var endo = itwaveEndomorphismWeights(lam, mu);
     var playT = frac(Number(opts.playT != null ? opts.playT : (state.playT || 0)));
     var sigma = Math.round(Number(state.sentinelOctave || 0));
     var rates = opts.liveRates || { dR: 0, dr: 0 };
@@ -4286,6 +5141,7 @@
       else if (rt.dst === 'rIn') { rInRouted = true; activeRouteTags.push('r←' + srcShort); }
       else if (rt.dst === 'collapseLambda') { lamRouted = true; activeRouteTags.push('λ←' + srcShort); }
       else if (rt.dst === 'attractKappa') { kapRouted = true; activeRouteTags.push('κ←' + srcShort); }
+      else if (rt.dst === 'itwaveMorph') { activeRouteTags.push('μ←' + srcShort); }
       else if (rt.dst === 'phaseDeg') { activeRouteTags.push('φ←' + srcShort); }
       else if (rt.dst === 'orderN') { activeRouteTags.push('N←' + srcShort); }
     }
@@ -4704,6 +5560,156 @@
     };
   }
 
+  // Differential Spectrogram / Synthesizer Plane on the Sweeping Archimedes Axial Slice:
+  //   Zero-compute proportion & derivative transform between the stationary Cartesian z=0 slice
+  //   and the sweeping Archimedes slice at z = zNorm * R (with optional Helical Turbine angle hAng):
+  //   - Clean/blank identity: proportion p(z) = sqrt(1 - (z/R)^2) = rhoOut / R.
+  //   - Axial crossing coupling envelope: alpha(z) = exp(-4.5 * (z/R)^2) ∈ (0, 1], with alpha(0) === 1.
+  //   - Three differential interaction modes on the 2D Cartesian plane:
+  //     * 'null': I_out = I_cart - alpha(z) * I_arch  (exact -Infinity dB null at z=0, hAng=0!)
+  //     * 'sum' : I_out = I_cart + alpha(z) * I_arch  (+6 dB constructive sum on crossing)
+  //     * 'mod' : I_out = I_cart * ((1 - alpha) + alpha * carrier(hAng, p) * I_arch)
+  function archimedesSliceSpec(state, playT, specFrame, opts) {
+    state = state || {};
+    opts = opts || {};
+    var sl = archimedesSliceState(state, playT);
+    var zNorm = clamp(Number(sl.zNorm || 0), -1, 1);
+    var proportion = Math.sqrt(Math.max(0, 1 - zNorm * zNorm));
+    var alpha = Math.exp(-4.5 * zNorm * zNorm);
+    if (Math.abs(zNorm) < 1e-6) alpha = 1;
+    var rho = (state.helicalTurbine && typeof pollardRhoSlice === 'function')
+      ? pollardRhoSlice(state, playT)
+      : null;
+    var hAng = (opts.helixAngleRad != null) ? Number(opts.helixAngleRad) : (rho ? (rho.helixAngleRad || 0) : 0);
+    var mode = opts.mode || state.archSpecMode || 'null';
+    if (mode !== 'null' && mode !== 'sum' && mode !== 'mod') mode = 'null';
+    var hasDiffMorph = (opts.diffMorph != null && isFinite(Number(opts.diffMorph))) ||
+      (state.archDiffMorph != null && isFinite(Number(state.archDiffMorph)));
+    var diffMorph = hasDiffMorph
+      ? clamp(Number(opts.diffMorph != null ? opts.diffMorph : state.archDiffMorph), -1, 1)
+      : null;
+    if (diffMorph != null) {
+      mode = diffMorph < -0.33 ? 'null' : (diffMorph > 0.33 ? 'sum' : 'mod');
+    }
+
+    var hasFrame = !!(specFrame && specFrame.plane && specFrame.rows > 0 && specFrame.cols > 0);
+    var P = hasFrame ? specFrame.rows : clamp(Math.round(opts.rows || 32), 8, 128);
+    var C = hasFrame ? specFrame.cols : clamp(Math.round(opts.cols || 48), 8, 128);
+    var len = P * C;
+
+    // Source Cartesian z=0 plane (live ItWave STFT plane OR zero-FFT analytic seed harmonic plane)
+    var cartPlane;
+    if (hasFrame) {
+      cartPlane = specFrame.plane;
+    } else {
+      cartPlane = new Float32Array(len);
+      var N = clamp(Math.round(state.orderN || 19), 3, 96);
+      var K = clamp(Math.round(state.K != null ? state.K : 6), 1, 14);
+      var eta = sl.eta || 0.45;
+      var ph0 = Number(state.phaseRad || 0);
+      for (var p0 = 0; p0 < P; p0++) {
+        var uP = p0 / Math.max(1, P - 1);
+        var bandEnv = 0.5 + 0.5 * Math.cos(PI * (uP * K - eta * 2));
+        for (var c0 = 0; c0 < C; c0++) {
+          var uC = c0 / Math.max(1, C - 1);
+          var wave = 0.5 + 0.5 * Math.sin(TAU * (uC * Math.max(1, (N % 7) + 1) + uP * 2) + ph0);
+          cartPlane[p0 * C + c0] = Math.fround(bandEnv * wave);
+        }
+      }
+    }
+
+    // Archimedes slice plane: exact proportion p(z) row-scaling + helical column phase shift
+    var archPlane = new Float32Array(len);
+    var outPlane = new Float32Array(len);
+    var colShift = ((Math.round(((hAng / TAU) % 1 + 1) % 1 * C)) % C + C) % C;
+    var cartSq = 0, archSq = 0, diffSq = 0;
+
+    for (var p = 0; p < P; p++) {
+      var pSrc = clamp(Math.round(p * proportion), 0, P - 1);
+      var rowOut = p * C;
+      var rowSrc = pSrc * C;
+      var modCarrier = 0.5 + 0.5 * Math.cos(hAng + PI * (p / Math.max(1, P - 1)) * 2 + zNorm * PI);
+      for (var c = 0; c < C; c++) {
+        var cSrc = (c + colShift) % C;
+        var vCart = cartPlane[rowOut + c];
+        var vArch = cartPlane[rowSrc + cSrc];
+        archPlane[rowOut + c] = vArch;
+
+        var vOut;
+        if (diffMorph != null) {
+          var vNull = vCart - alpha * vArch;
+          var modGainM = (1 - alpha) + alpha * modCarrier * (0.35 + 0.65 * Math.abs(vArch));
+          var vMod = vCart * modGainM;
+          var vSum = clamp(vCart + alpha * vArch, -1, 1);
+          if (diffMorph < 0) {
+            var kNeg = -diffMorph; // 0 (mod) -> 1 (null)
+            vOut = vMod * (1 - kNeg) + vNull * kNeg;
+          } else {
+            var kPos = diffMorph;  // 0 (mod) -> 1 (sum)
+            vOut = vMod * (1 - kPos) + vSum * kPos;
+          }
+        } else if (mode === 'null') {
+          vOut = vCart - alpha * vArch;
+        } else if (mode === 'sum') {
+          vOut = clamp(vCart + alpha * vArch, -1, 1);
+        } else {
+          var modGain = (1 - alpha) + alpha * modCarrier * (0.35 + 0.65 * Math.abs(vArch));
+          vOut = vCart * modGain;
+        }
+        outPlane[rowOut + c] = Math.fround(vOut);
+        cartSq += vCart * vCart;
+        archSq += vArch * vArch;
+        diffSq += vOut * vOut;
+      }
+    }
+
+    var cartRms = Math.sqrt(cartSq / Math.max(1, len));
+    var archRms = Math.sqrt(archSq / Math.max(1, len));
+    var outRms = Math.sqrt(diffSq / Math.max(1, len));
+    var nullDb = (cartRms > 1e-8)
+      ? (outRms < 1e-7 ? -Infinity : (20 * Math.log10(outRms / cartRms)))
+      : -Infinity;
+
+    return {
+      active: !!(state.toggles && state.toggles.resonanceMode && state.toggles.archSpec),
+      mode: mode,
+      rows: P,
+      cols: C,
+      zNorm: Math.fround(zNorm),
+      proportion: Math.fround(proportion),
+      alpha: Math.fround(alpha),
+      helixAngleRad: Math.fround(hAng),
+      inCorridor: sl.inCavitySpan,
+      atEquator: sl.atEquator,
+      dAdz: Math.fround(sl.inCavitySpan ? 0 : (-2 * PI * sl.z)),
+      cartRms: Math.fround(cartRms),
+      archRms: Math.fround(archRms),
+      outRms: Math.fround(outRms),
+      residualNorm: Math.fround(cartRms > 1e-6 ? clamp(outRms / cartRms, 0, 1) : 0),
+      diffMorph: diffMorph != null ? Math.fround(diffMorph) : null,
+      nullDb: isFinite(nullDb) ? Math.fround(nullDb) : -Infinity,
+      archPlane: archPlane,
+      outPlane: outPlane
+    };
+  }
+
+  // Stage 5J: Holographic Dimensional Resolution Scaling N(d) = 4^d = 2^(2d)
+  // Bridges 1D 4-state Klein/V4 spine (4^1 = 4) -> 2D 16-nibble slice (4^2 = 16) -> 3D R_64 barrel (4^3 = 64).
+  function dimensionalOrderN(lambda) {
+    var lam = clamp(Number(lambda != null ? lambda : 0), 0, 1);
+    var d = 3 - 2 * lam;
+    var exactN = Math.pow(4, d);
+    var orderN = clamp(Math.round(exactN), 5, 64);
+    var tier = d < 1.5 ? '4¹ (V₄ Spine)' : (d < 2.5 ? '4² (16-Hex Slice)' : '4³ (R₆₄ Barrel)');
+    return {
+      lambda: Math.fround(lam),
+      d: Math.fround(d),
+      exactN: Math.fround(exactN),
+      orderN: orderN,
+      tier: tier
+    };
+  }
+
   function gestaltMonadScore(state, opts) {
     state = state || {};
     opts = opts || {};
@@ -4716,6 +5722,11 @@
     var playT = frac(Number(opts.playT != null ? opts.playT : (state.playT || 0)));
     var sl = archimedesSliceState(state, playT);
     var orderN = Math.round(state.orderN || 19);
+    var kv = kleinV4State(state.kleinMorph, twinMode);
+    var kc = kleinCosineState(state.kleinCosMorph, orderN, state.n);
+    var archSpec = (sl.active && toggles.archSpec)
+      ? (opts.archSpec || state._lastArchSpec || archimedesSliceSpec(state, playT, opts.itwaveFrame || state._lastItWaveFrame || null))
+      : null;
     var cub = cubeLatticeCheck(orderN);
     var dirE = med.mesh.dirichletEnergy;
     var domBand = med.mesh.dominantBand;
@@ -4747,12 +5758,22 @@
     var collapseLockedChars = seed.lambda > 0.01
       ? clamp(Math.round(seed.lambda * bw.nibbles), 1, bw.nibbles)
       : lockedNibbles;
+    var condLive = opts.conductiveInfo || state._lastConductiveInfo || null;
+    var foldLive = opts.foldInfo || state._lastFoldInfo || null;
+    var meshModes = condLive && condLive.modes ? condLive.modes : null;
+    var meshRegime = (condLive && condLive.regime) ? condLive.regime : 'LOCKED';
+    var foldChi = Number(state.foldCoupling || 0);
+    var foldPct = (foldLive && foldLive.active && foldLive.foldLock) ? foldLive.foldLock.pct : 0;
+    var foldPol = (foldLive && foldLive.active) ? foldLive.polarity : 'FREE';
+    var meshModeTag = meshModes ? ('ℓ=' + meshModes.dominantL + ' ' + meshModes.dominantLabel.split(' ')[0] + ' ' + meshModes.dominantPct + '%') : domBand;
     var deltaHint = opts.foldPreview
       ? ('Fold Δ_W · cliff 0x' + bw.grayPeakVal.toString(16).toUpperCase() + '@' + bw.grayPeakIdx)
       : (med.tankActive
         ? ('γ=' + med.gamma.toFixed(3) + ' · c_in/c_out=' + med.refractiveIndex.toFixed(2) + ' · E_sh ' + med.tank.transmissionPct + '%')
         : (med.meshActive
-          ? ('½uᵀLu = ' + dirE.toFixed(2) + ' · ' + domBand + ' · ηˡ ' + med.mesh.transmissionPct + '%')
+          ? (Math.abs(foldChi) > 1e-3
+            ? (meshModeTag + ' · ' + meshRegime + ' · ' + foldPol + ' ' + foldPct + '%')
+            : ('½uᵀLu = ' + dirE.toFixed(2) + ' · ' + meshModeTag + ' · ' + meshRegime))
           : (toggles.strobeN
             ? (cub.isCubanPrime ? ('Cuban ' + cub.R + '³−' + cub.r + '³ = ' + orderN) : ('Z_' + orderN + ' · stride ' + Math.round(state.n || 1)))
             : ('Δₓ pk 0x' + bw.grayPeakVal.toString(16).toUpperCase() + '@' + bw.grayPeakIdx))));
@@ -4790,24 +5811,148 @@
     var slLocked = clamp(Math.round(sl.sweptFrac * slDigits.length), sl.sweptFrac > 0.001 ? 1 : 0, slDigits.length);
     var slPct = Math.round(sl.sweptFrac * 100);
 
+    // Live Cross-Dimensional Harmonic Monad S_d(N) = A_d(cos θ, sin θ) + Quadrature Endomorphism Φ(λ, μ)
+    var mu = clamp(Number(state.itwaveMorph != null ? state.itwaveMorph : 0), 0, 1);
+    var endo = itwaveEndomorphismWeights(seed.lambda, mu);
+    var iwFrame = opts.itwaveFrame || state._lastItWaveFrame || null;
+    var iwMorphInfo = opts.itwaveMorphInfo || state._lastItWaveMorph || null;
+    var thetaNorm = frac(playT + (Number(state.phaseRad || 0) / TAU));
+    var thetaDeg = Math.floor(thetaNorm * 360) % 360;
+    var thetaStr = String(thetaDeg).padStart(3, '0');
+    var twinTag = (twinMode === 'conjugate') ? 'V₄(P̄)' : (twinMode === 'antipodal' ? 'V₄(−P)' : (twinMode === 'both' ? 'V₄' : ''));
+    var totalP = (iwMorphInfo && iwMorphInfo.totalPartials) ? iwMorphInfo.totalPartials : (iwFrame && iwFrame.rows ? iwFrame.rows : 96);
+    var activeK = (iwMorphInfo && iwMorphInfo.active)
+      ? iwMorphInfo.activePartials
+      : (mu > 0.005 ? clamp(Math.round(Math.pow(totalP, mu)), 1, totalP) : 1);
+    var slot1 = iwFrame ? ((iwFrame.slotIndex || 0) + 1) : (Math.floor(playT * 24) + 1);
+    var slotN = iwFrame ? (iwFrame.slotCount || 24) : 24;
+    var peakHz = iwFrame && isFinite(iwFrame.peakFreqHz) ? Math.round(iwFrame.peakFreqHz) : 0;
+    var scanFrac = iwFrame && isFinite(iwFrame.scanFrac) ? clamp(iwFrame.scanFrac, 0, 1) : playT;
+
+    // Quantize active ItWave spectrogram column into a live 16-nibble hex energy stream
+    var iwHex = bw.hex;
+    if (mu > 0.005 && iwFrame && iwFrame.activeColMag && iwFrame.activeColMag.length) {
+      var colM = iwFrame.activeColMag;
+      var mLen = colM.length;
+      var hexOut = '';
+      for (var hn = 0; hn < 16; hn++) {
+        var b0 = Math.floor((hn / 16) * mLen);
+        var b1 = Math.max(b0 + 1, Math.floor(((hn + 1) / 16) * mLen));
+        var mx = 0;
+        for (var bi2 = b0; bi2 < b1; bi2++) if (colM[bi2] > mx) mx = colM[bi2];
+        hexOut += clamp(Math.round(mx * 15), 0, 15).toString(16).toUpperCase();
+      }
+      iwHex = hexOut;
+    }
+
+    var betaDegRaw = Number(state.phase4dDeg != null ? state.phase4dDeg : (opts.betaDeg || 0));
+    if (!isFinite(betaDegRaw)) betaDegRaw = 0;
+    var betaNormDeg = ((((betaDegRaw + 180) % 360) + 360) % 360) - 180;
+    var betaRad = (betaNormDeg * PI) / 180;
+    var cosBeta = Math.cos(betaRad);
+    var sinBeta = Math.sin(betaRad);
+    var hasBeta4D = Math.abs(betaNormDeg) > 0.5;
+    var betaStr = (betaNormDeg >= 0 ? '+' : '−') + Math.round(Math.abs(betaNormDeg)) + '°';
+    var betaPolLabel = cosBeta > 0.25 ? '+POLAR' : (cosBeta < -0.25 ? '−INVERT' : 'QUAD 90°');
+
+    var isPureItWave = mu >= 0.995;
+    var iwMonadFormula = mu > 0.005
+      ? (isPureItWave
+        ? ('S_' + seed.dEff.toFixed(2) + '(c=' + slot1 + ') = A_d(cos ' + thetaStr + '°, sin ' + thetaStr + '°) · Σ[1..' + activeK + '] I_p' + (twinTag ? (' · ' + twinTag) : ''))
+        : ('S_' + seed.dEff.toFixed(2) + '(θ=' + thetaStr + '°) = ' + endo.waveGain.toFixed(2) + '·Z_col ⊕ ' + endo.sliceGain.toFixed(2) + '·Σ[1..' + activeK + '/' + totalP + ']'))
+      : (hasBeta4D
+        ? ('S_' + seed.dEff.toFixed(2) + '(θ=' + thetaStr + '°, β=' + betaStr + ') = A_d(e^{iθ}, e^{iβ}) ∈ ℂ² [' + betaPolLabel + ']')
+        : ('S_' + seed.dEff.toFixed(2) + '(θ=' + thetaStr + '°) = A_d(cos θ, sin θ) ⇄ R_' + bw.widthBits + ' [0x' + seed.activeNibble.hex + ']'));
+
+    var dimScale = dimensionalOrderN(seed.lambda);
+    var dimLocked = Math.abs(orderN - dimScale.orderN) <= 3;
+    var iwMonadParts = {
+      kind: 'collapse',
+      hasItWave: mu > 0.005,
+      isPureItWave: isPureItWave,
+      hasBeta4D: hasBeta4D,
+      betaDeg: betaStr,
+      betaPol: betaPolLabel,
+      cosBeta: Math.fround(cosBeta),
+      d: seed.dEff.toFixed(2),
+      W: String(bw.widthBits),
+      lam: seed.lambda.toFixed(2),
+      kap: seed.kappa.toFixed(2),
+      mu: mu.toFixed(2),
+      gw: endo.waveGain.toFixed(2),
+      gs: endo.sliceGain.toFixed(2),
+      thetaDeg: thetaStr,
+      nibHex: '0x' + seed.activeNibble.hex,
+      dimN: dimScale.orderN,
+      dimExactN: dimScale.exactN,
+      dimTier: dimScale.tier,
+      dimLocked: dimLocked,
+      K: String(activeK),
+      P: String(totalP),
+      slot1: String(slot1),
+      slotN: String(slotN),
+      twinTag: twinTag
+    };
+
+    var provTag = iwFrame
+      ? (iwFrame.provenance === 'model' ? 'MODEL' : (iwFrame.l2Detected ? 'STFT·L2✓' : 'STFT'))
+      : 'STFT';
+    var iwMonadStream = mu > 0.005
+      ? {
+          symbol: 'Φ',
+          digits: iwHex,
+          lockedCount: clamp(Math.floor(scanFrac * 16) + 1, 1, 16),
+          activeIdx: clamp(Math.floor(scanFrac * 16), 0, 15),
+          scalar: provTag + ' · Slot ' + slot1 + '/' + slotN + (peakHz > 0 ? (' · ' + peakHz + 'Hz') : ''),
+          hint: 'cos²+sin²=1 · K=' + activeK + '/' + totalP + (twinTag ? (' · ' + twinTag) : '')
+        }
+      : {
+          symbol: 'R' + bw.widthBits,
+          digits: bw.hex,
+          lockedCount: collapseLockedChars,
+          activeIdx: nibIdx,
+          scalar: hasBeta4D
+            ? ('β=' + betaStr + ' · cos β=' + (cosBeta >= 0 ? '+' : '−') + Math.abs(cosBeta).toFixed(2))
+            : ('θ=' + thetaStr + '° · ' + (dimLocked ? ('4^d≈' + orderN) : (seed.kappa > 0.005 ? ('κ=' + seed.kappa.toFixed(2)) : ('Δ=' + seed.wallDelta.toFixed(2))))),
+          hint: hasBeta4D
+            ? ('ℂ² Unitary 4D Phase · ' + betaPolLabel + ' · ' + dimScale.tier)
+            : (dimScale.tier + ' · ' + seed.radixLabel + ' · α*=' + ss.alphaStar.toFixed(3))
+        };
+
+    var archOpSym = archSpec ? (archSpec.mode === 'sum' ? '⊕' : (archSpec.mode === 'mod' ? '×' : '−')) : '';
+    var archDbTxt = archSpec
+      ? (!isFinite(archSpec.nullDb) ? '−∞dB' : ((archSpec.nullDb >= 0 ? '+' : '') + archSpec.nullDb.toFixed(1) + 'dB'))
+      : '';
+    var kleinCosSuffix = kc.active ? (' · cos ' + kc.label + ' [' + kc.alignmentTag + ']') : '';
+
     // Eight interchangeable musical keys of the exact same live Origin / Chime moment
     var keys = [
       {
         id: 'V3',
-        clef: sl.active ? 'A(z)' : 'V₃',
-        label: sl.active ? 'A(z) · V' : 'Vessel V',
-        role: sl.active
-          ? ('Archimedes Slice (' + sl.regimeLabel + ') · ∫A(z)dz = V')
-          : '3D Hollow Seed',
-        formulaText: sl.active
-          ? (sl.inCavitySpan
-            ? ('A(' + slZTxt + ') = π(R² − r²) = ' + sl.areaRing.toFixed(2))
-            : ('A(' + slZTxt + ') = π(R² − z²) = ' + sl.areaRing.toFixed(2)))
-          : ('V = 4/3·π(' + seed.R.toFixed(2) + '³ − ' + seed.rIn.toFixed(2) + '³)'),
+        clef: archSpec ? ('A(z)' + archOpSym + 'Φ') : (sl.active ? 'A(z)' : 'V₃'),
+        label: archSpec ? 'A(z) · ΔΦ' : (sl.active ? 'A(z) · V' : 'Vessel V'),
+        role: archSpec
+          ? ('Archimedes Slice Spec (' + archSpec.mode.toUpperCase() + ') · α=' + archSpec.alpha.toFixed(2))
+          : (sl.active
+            ? ('Archimedes Slice (' + sl.regimeLabel + ') · ∫A(z)dz = V')
+            : '3D Hollow Seed'),
+        formulaText: archSpec
+          ? ('A(' + slZTxt + ') ' + archOpSym + ' α(' + archSpec.alpha.toFixed(2) + ')·I_arch   [' + archDbTxt + ']')
+          : (sl.active
+            ? (sl.inCavitySpan
+              ? ('A(' + slZTxt + ') = π(R² − r²) = ' + sl.areaRing.toFixed(2))
+              : ('A(' + slZTxt + ') = π(R² − z²) = ' + sl.areaRing.toFixed(2)))
+            : ('V = 4/3·π(' + seed.R.toFixed(2) + '³ − ' + seed.rIn.toFixed(2) + '³)')),
         parts: sl.active
           ? {
               kind: 'V3',
               hasSlice: true,
+              hasArchSpec: !!archSpec,
+              archMode: archSpec ? archSpec.mode : '',
+              archOp: archOpSym,
+              archAlpha: archSpec ? archSpec.alpha.toFixed(2) : '',
+              archProp: archSpec ? archSpec.proportion.toFixed(2) : '',
+              archDb: archDbTxt,
               inCavitySpan: sl.inCavitySpan,
               atEquator: sl.atEquator,
               regime: sl.regime,
@@ -4822,24 +5967,33 @@
               remV: sl.remV.toFixed(3),
               pct: slPct
             }
-          : { kind: 'V3', hasSlice: false, R: seed.R.toFixed(2), r: seed.rIn.toFixed(2), V: vc.V.toFixed(3) },
-        stream: sl.active
+          : { kind: 'V3', hasSlice: false, hasArchSpec: false, R: seed.R.toFixed(2), r: seed.rIn.toFixed(2), V: vc.V.toFixed(3) },
+        stream: archSpec
           ? {
-              symbol: '∫A',
+              symbol: 'ΔΦ',
               digits: slDigits,
               lockedCount: slLocked,
               activeIdx: clamp(slLocked - 1, 0, slDigits.length - 1),
-              scalar: slPct + '% V · ' + sl.regimeLabel,
-              hint: '∫A dz = ' + sl.sweptV.toFixed(2) + ' / ' + sl.totalV.toFixed(2) + ' · rem ' + sl.remV.toFixed(2)
+              scalar: 'α=' + archSpec.alpha.toFixed(2) + ' · ' + archDbTxt,
+              hint: 'p(z)=' + archSpec.proportion.toFixed(2) + ' · ' + archSpec.mode.toUpperCase() + ' · ' + sl.regimeLabel
             }
-          : {
-              symbol: 'R' + bw.widthBits,
-              digits: bw.hex,
-              lockedCount: lockedNibbles,
-              activeIdx: nibIdx,
-              scalar: 'V = ' + vc.V.toFixed(3),
-              hint: 'Origin 0 ↔ ∞ · 0x' + seed.activeNibble.hex
-            }
+          : (sl.active
+            ? {
+                symbol: '∫A',
+                digits: slDigits,
+                lockedCount: slLocked,
+                activeIdx: clamp(slLocked - 1, 0, slDigits.length - 1),
+                scalar: slPct + '% V · ' + sl.regimeLabel,
+                hint: '∫A dz = ' + sl.sweptV.toFixed(2) + ' / ' + sl.totalV.toFixed(2) + ' · rem ' + sl.remV.toFixed(2)
+              }
+            : {
+                symbol: 'R' + bw.widthBits,
+                digits: bw.hex,
+                lockedCount: lockedNibbles,
+                activeIdx: nibIdx,
+                scalar: 'V = ' + vc.V.toFixed(3),
+                hint: 'Origin 0 ↔ ∞ · 0x' + seed.activeNibble.hex
+              })
       },
       {
         id: 'lockV',
@@ -4859,34 +6013,49 @@
       },
       {
         id: 'conj',
-        clef: 'P̄',
+        clef: kc.active ? 'P̄·cos' : 'P̄',
         label: 'P̄ Conj',
-        role: 'Real Trace · xⁿ ± x⁻ⁿ',
-        formulaText: '½(P + P̄) = Re(P)   [xⁿ + x̄ⁿ]',
-        parts: { kind: 'conj', re: phPt.x.toFixed(3), sym: 'xⁿ + x̄ⁿ' },
+        role: kc.active ? ('Two-Clef V₄ · ' + kc.alignmentTag) : 'Real Trace · xⁿ ± x⁻ⁿ',
+        formulaText: '½(P + P̄) = Re(P)   [xⁿ + x̄ⁿ]' + kleinCosSuffix,
+        parts: {
+          kind: 'conj',
+          re: phPt.x.toFixed(3),
+          sym: 'xⁿ + x̄ⁿ',
+          kleinLabel: kv.label,
+          hasKleinCos: kc.active,
+          kleinCosLabel: kc.label,
+          alignmentTag: kc.alignmentTag
+        },
         stream: {
           symbol: 'P̄',
           digits: bw.twins.conjP,
           lockedCount: lockedNibbles,
           activeIdx: nibIdx,
-          scalar: 'Re = ' + phPt.x.toFixed(3),
-          hint: 'Mirror Trace · Palindrome'
+          scalar: kc.active ? ('Re=' + phPt.x.toFixed(2) + ' · ' + kc.alignmentTag) : ('Re = ' + phPt.x.toFixed(3)),
+          hint: kc.active ? ('V₄ ' + kv.label + ' ⇄ cos ' + kc.label + ' (iP)') : 'Mirror Trace · Palindrome'
         }
       },
       {
         id: 'null',
-        clef: '−P',
+        clef: kc.active ? '−P·cos' : '−P',
         label: '−P Null',
-        role: 'Antipodal Cancellation',
-        formulaText: 'P + (−P) = 0   [P + (~P + 1) = 0]',
-        parts: { kind: 'null', anti: bw.twins.antiP.slice(0, 8) },
+        role: kc.active ? ('Antipodal V₄ · ' + kc.alignmentTag) : 'Antipodal Cancellation',
+        formulaText: 'P + (−P) = 0   [P + (~P + 1) = 0]' + kleinCosSuffix,
+        parts: {
+          kind: 'null',
+          anti: bw.twins.antiP.slice(0, 8),
+          kleinLabel: kv.label,
+          hasKleinCos: kc.active,
+          kleinCosLabel: kc.label,
+          alignmentTag: kc.alignmentTag
+        },
         stream: {
           symbol: '0',
           digits: bw.twins.nullSumHex,
           lockedCount: bw.nibbles,
           activeIdx: nibIdx,
-          scalar: '−∞ dB',
-          hint: 'Exact Origin Null (+1 Bridge)'
+          scalar: kc.active ? ('−∞ dB · ' + kc.alignmentTag) : '−∞ dB',
+          hint: kc.active ? ('V₄ ' + kv.label + ' ⇄ cos ' + kc.label + ' (iP)') : 'Exact Origin Null (+1 Bridge)'
         }
       },
       {
@@ -4907,19 +6076,16 @@
       },
       {
         id: 'collapse',
-        clef: 'd=' + seed.dEff.toFixed(1),
-        label: 'd(λ)',
-        role: '3D V ⇄ 2D A ⇄ 1D R_W',
-        formulaText: 'V_' + seed.dEff.toFixed(2) + ' ⇄ R_' + bw.widthBits + '   (d = 3 − 2λ)',
-        parts: { kind: 'collapse', d: seed.dEff.toFixed(2), W: String(bw.widthBits), lam: seed.lambda.toFixed(2), kap: seed.kappa.toFixed(2) },
-        stream: {
-          symbol: 'R' + bw.widthBits,
-          digits: bw.hex,
-          lockedCount: collapseLockedChars,
-          activeIdx: nibIdx,
-          scalar: seed.kappa > 0.005 ? ('κ = ' + seed.kappa.toFixed(2)) : ('Δ = ' + seed.wallDelta.toFixed(2)),
-          hint: seed.radixLabel + ' · α*=' + ss.alphaStar.toFixed(3)
-        }
+        clef: mu > 0.005
+          ? ('S_' + seed.dEff.toFixed(1) + '·Φ')
+          : ('S_' + seed.dEff.toFixed(1)),
+        label: 'S_d(N)',
+        role: mu > 0.005
+          ? 'Cross-Dim Monad S_d(N) · Quadrature Endomorphism Φ(λ, μ)'
+          : 'Cross-Dim Monad S_d(N) = A_d(cos θ, sin θ) ⇄ R_W',
+        formulaText: iwMonadFormula,
+        parts: iwMonadParts,
+        stream: iwMonadStream
       },
       {
         id: 'clef',
@@ -4991,7 +6157,13 @@
           Q: qText,
           overdamped: med.overdamped,
           wavefolding: med.wavefolding,
-          peakAbs: med.peakAbs.toFixed(2)
+          peakAbs: med.peakAbs.toFixed(2),
+          dominantL: meshModes ? meshModes.dominantL : 0,
+          dominantMode: meshModeTag,
+          regime: meshRegime,
+          foldCoupling: Math.fround(foldChi),
+          foldPct: foldPct,
+          foldPolarity: foldPol
         },
         stream: deltaStream
       }
@@ -4999,7 +6171,7 @@
 
     // Automatic "Fewest Accidentals" Musical Key-Change Selector
     var autoKeyId = 'V3';
-    if (seed.lambda > 0.02 || seed.kappa > 0.02) autoKeyId = 'collapse';
+    if (seed.lambda > 0.02 || seed.kappa > 0.02 || mu > 0.02 || hasBeta4D) autoKeyId = 'collapse';
     else if (ss.isLocked && seed.rIn > 0.05) autoKeyId = 'selfSim';
     else if (state.lockVolume) autoKeyId = 'lockV';
     else if (seed.sigma !== 0 || stSpace.floorZoomActive) autoKeyId = 'clef';
@@ -5026,6 +6198,10 @@
       medium: med,
       stateSpace: stSpace,
       slice: sl,
+      archSpec: archSpec,
+      klein: kv,
+      kleinCos: kc,
+      endomorphism: endo,
       seed: seed
     };
   }
@@ -5108,16 +6284,30 @@
     opts = opts || {};
     var R = Math.max(0.1, Number(state.r != null ? state.r : 1));
     var rIn = clamp(Number(state.rIn != null ? state.rIn : 0.5), 0, R);
+    var eta = clamp(rIn / R, 0, 1);
+    var cosPsi = Math.sqrt(Math.max(0, 1 - eta * eta));
     var lambda = clamp(Number(opts.lambda != null ? opts.lambda : 0), 0, 1);
     var kappa = clamp(Number(opts.kappa != null ? opts.kappa : 0), 0, 1);
     var bins = clamp(Math.round(opts.bins || 128), 16, 512);
 
-    var parsed = parseHexNibbles(opts.hex);
+    // Optional multi-cycle & phase-matched BitWave bijection from (f, clefRoundM, phaseRad)
+    var matchedPair = null;
+    if (opts.matchCycles && !opts.hex) {
+      matchedPair = bitwaveMatchState(state, { widthBits: opts.widthBits || 64 });
+    }
+    var srcSinHex = opts.hex || (matchedPair ? matchedPair.sinHex : undefined);
+    var parsed = parseHexNibbles(srcSinHex);
     var nibbles = parsed.nibbles;
     var bitWave = sampleCyclicMonotoneNibbles(nibbles, bins);
 
+    // Paired Cosine (I) BitWave register: explicit opts.cosHex, matched multi-cycle cos, or exact Rung-1 rol(W/4)
+    var srcCosHex = opts.cosHex || (matchedPair ? matchedPair.cosHex : bitwaveSeedLadder(parsed.hex).rungs[1].hex);
+    var parsedCos = parseHexNibbles(srcCosHex);
+    var bitWaveCos = sampleCyclicMonotoneNibbles(parsedCos.nibbles, bins);
+
     var hasFormulas = !!(state.formulas && state.formulas.x && state.formulas.y);
-    var sampled = hasFormulas ? sample(state, bins) : null;
+    var sampleState = (hasFormulas && state.amp == null) ? Object.assign({}, state, { amp: 1 }) : state;
+    var sampled = hasFormulas ? sample(sampleState, bins) : null;
     var pts = sampled ? sampled.points : null;
 
     var sphereX = new Float32Array(bins);
@@ -5126,11 +6316,17 @@
     var shellCarrier = new Float32Array(bins);
     var attracted = new Float32Array(bins);
     var residual = new Float32Array(bins);
+    var shellCarrierI = new Float32Array(bins);
+    var attractedI = new Float32Array(bins);
+    var residualI = new Float32Array(bins);
     var outX = new Float32Array(bins);
     var outY = new Float32Array(bins);
     var outZ = new Float32Array(bins);
+    var outI = new Float32Array(bins);
+    var outQ = new Float32Array(bins);
 
     var sqShell = 0, sqRes = 0, peakRes = 0, peakAbs = -1;
+    var sqShellI = 0, sqResI = 0, peakResI = 0, peakAbsI = -1;
     for (var i = 0; i < bins; i++) {
       var uT = i / (bins - 1);
       var sx, sy, sz;
@@ -5146,6 +6342,10 @@
       var att = (1 - kappa) * bitWave[i] + kappa * sc;
       var res = sc - att;
 
+      var scI = clamp(sx / R, -1, 1);
+      var attI = (1 - kappa) * bitWaveCos[i] + kappa * scI;
+      var resI = scI - attI;
+
       var lineX = (uT * 2 - 1) * R;
       sphereX[i] = Math.fround(sx);
       sphereY[i] = Math.fround(sy);
@@ -5153,19 +6353,35 @@
       shellCarrier[i] = Math.fround(sc);
       attracted[i] = Math.fround(att);
       residual[i] = Math.fround(res);
+      shellCarrierI[i] = Math.fround(scI);
+      attractedI[i] = Math.fround(attI);
+      residualI[i] = Math.fround(resI);
+
       outX[i] = Math.fround(lerp(sx, lineX, lambda));
       outY[i] = Math.fround(lerp(sy, att * R, lambda));
-      outZ[i] = Math.fround((1 - lambda) * sz);
+      outZ[i] = lambda >= 1 ? 0 : Math.fround((1 - lambda) * sz);
+      outI[i] = Math.fround(lerp(sx, attI * R, lambda));
+      outQ[i] = outY[i];
 
       sqShell += sc * sc;
       sqRes += res * res;
       var ar = Math.abs(res);
       if (ar > peakAbs) { peakAbs = ar; peakRes = res; }
+
+      sqShellI += scI * scI;
+      sqResI += resI * resI;
+      var arI = Math.abs(resI);
+      if (arI > peakAbsI) { peakAbsI = arI; peakResI = resI; }
     }
 
     var rmsShell = Math.sqrt(sqShell / bins);
     var rmsRes = Math.sqrt(sqRes / bins);
     var nullDb = rmsRes <= 1e-9 ? -Infinity : (20 * Math.log10(rmsRes / Math.max(rmsShell, 1e-9)));
+
+    var rmsShellI = Math.sqrt(sqShellI / bins);
+    var rmsResI = Math.sqrt(sqResI / bins);
+    var nullDbI = rmsResI <= 1e-9 ? -Infinity : (20 * Math.log10(rmsResI / Math.max(rmsShellI, 1e-9)));
+    var quadRms = Math.sqrt(0.5 * (rmsShellI * rmsShellI + rmsShell * rmsShell));
 
     var zeroCrossings = 0;
     for (var n0 = 0; n0 < nibbles.length; n0++) {
@@ -5188,30 +6404,48 @@
     return {
       R: Math.fround(R),
       rIn: Math.fround(rIn),
+      eta: Math.fround(eta),
+      cosPsi: Math.fround(cosPsi),
       lambda: Math.fround(lambda),
       kappa: Math.fround(kappa),
       wallThickness: Math.fround((1 - lambda) * Math.max(0, R - rIn)),
       voidFraction: Math.fround(lambda),
       hex: parsed.hex,
+      sinHex: parsed.hex,
+      cosHex: parsedCos.hex,
+      matchedCycles: matchedPair ? matchedPair.cycles : 1,
       nibbles: nibbles,
+      cosNibbles: parsedCos.nibbles,
       registerBits: nibbles.length * 4,
       nextOuterBits: Math.min(256, nibbles.length * 8),
       expandedHex: expHex,
       zeroCrossings: zeroCrossings,
       bins: bins,
       bitWave: bitWave,
+      bitWaveCos: bitWaveCos,
       shellCarrier: shellCarrier,
       attracted: attracted,
       residual: residual,
+      shellCarrierI: shellCarrierI,
+      attractedI: attractedI,
+      residualI: residualI,
       outX: outX,
       outY: outY,
       outZ: outZ,
+      outI: outI,
+      outQ: outQ,
       rmsShell: Math.fround(rmsShell),
       rmsResidual: Math.fround(rmsRes),
       nullDb: Number.isFinite(nullDb) ? Math.fround(nullDb) : -Infinity,
       isExactNull: rmsRes <= 1e-9,
       peakResidual: Math.fround(peakRes),
-      peakResidualBits: bitInspect(peakRes)
+      peakResidualBits: bitInspect(peakRes),
+      rmsShellI: Math.fround(rmsShellI),
+      rmsResidualI: Math.fround(rmsResI),
+      nullDbI: Number.isFinite(nullDbI) ? Math.fround(nullDbI) : -Infinity,
+      isExactNullI: rmsResI <= 1e-9,
+      peakResidualI: Math.fround(peakResI),
+      quadratureRms: Math.fround(quadRms)
     };
   }
 
@@ -5410,15 +6644,145 @@
     };
   }
 
+  // Continuous Klein Four-Group V4 = {I, -I, C, -C} morph parameter (0..3):
+  //   0.00 = Off (I)           | antiWeight = 0, conjWeight = 0
+  //   1.00 = -P Null (-I)      | antiWeight = 1, conjWeight = 0, antiScale = -1
+  //   2.00 = P̄ Conj (C)        | antiWeight = 0, conjWeight = 1, conjYScale = -1
+  //   3.00 = Both (V4)         | antiWeight = 1, conjWeight = 1, antiScale = -1, conjYScale = -1
+  // Between detents, Parseval quadrature weights (cos² + sin² ≡ 1) and continuous parity scales
+  // breathe through the exact origin null (k = 0.5, 2.5) and Real Trace fold y = 0 (k = 1.5).
+  function kleinMorphFromMode(mode) {
+    if (mode === 'off') return 0;
+    if (mode === 'antipodal') return 1;
+    if (mode === 'conjugate') return 2;
+    return 3;
+  }
+
+  function kleinV4State(kleinMorph, fallbackMode) {
+    var k = (typeof kleinMorph === 'number' && isFinite(kleinMorph))
+      ? clamp(kleinMorph, 0, 3)
+      : kleinMorphFromMode(fallbackMode || 'both');
+    var antiWeight = 0;
+    var conjWeight = 0;
+    var antiScale = -1;
+    var conjYScale = -1;
+    if (k <= 1) {
+      var u0 = k;
+      antiWeight = Math.sin(PI * 0.5 * u0);
+      conjWeight = 0;
+      antiScale = Math.cos(PI * u0);
+      conjYScale = 1;
+    } else if (k <= 2) {
+      var u1 = k - 1;
+      antiWeight = Math.cos(PI * 0.5 * u1);
+      conjWeight = Math.sin(PI * 0.5 * u1);
+      antiScale = -1;
+      conjYScale = Math.cos(PI * u1);
+    } else {
+      var u2 = k - 2;
+      conjWeight = 1;
+      antiWeight = Math.sin(PI * 0.5 * u2);
+      antiScale = Math.cos(PI * u2);
+      conjYScale = -1;
+    }
+    // Snap near-exact cardinal detents to clean floating-point 0 / ±1
+    if (antiWeight < 1e-4) antiWeight = 0;
+    if (antiWeight > 1 - 1e-4) antiWeight = 1;
+    if (conjWeight < 1e-4) conjWeight = 0;
+    if (conjWeight > 1 - 1e-4) conjWeight = 1;
+    if (Math.abs(antiScale + 1) < 1e-4) antiScale = -1;
+    else if (Math.abs(antiScale - 1) < 1e-4) antiScale = 1;
+    else if (Math.abs(antiScale) < 1e-4) antiScale = 0;
+    if (Math.abs(conjYScale + 1) < 1e-4) conjYScale = -1;
+    else if (Math.abs(conjYScale - 1) < 1e-4) conjYScale = 1;
+    else if (Math.abs(conjYScale) < 1e-4) conjYScale = 0;
+
+    var mode = k < 0.05 ? 'off' : (k < 1.35 ? 'antipodal' : (k < 2.35 ? 'conjugate' : 'both'));
+    var label;
+    if (k <= 0.04) label = 'Off';
+    else if (Math.abs(k - 1) <= 0.04) label = '\u2212P';
+    else if (Math.abs(k - 2) <= 0.04) label = 'P\u0304';
+    else if (k >= 2.96) label = 'V\u2084';
+    else if (k < 1) label = 'I\u2192\u2212P';
+    else if (k < 2) label = '\u2212P\u21C4P\u0304';
+    else label = 'P\u0304\u2192V\u2084';
+
+    return {
+      kleinMorph: Math.fround(k),
+      antiWeight: Math.fround(antiWeight),
+      conjWeight: Math.fround(conjWeight),
+      antiScale: Math.fround(antiScale),
+      conjYScale: Math.fround(conjYScale),
+      showAnti: antiWeight > 1e-3,
+      showConj: conjWeight > 1e-3,
+      mode: mode,
+      label: label
+    };
+  }
+
+  // Klein_State mod Cosine — Deterministic Quarter-Cycle Clef Transposition:
+  //   Same arrangement P(t) evaluated at exact quarter-cycle offset t_cos = (t + 1/4) mod 1
+  //   (zero-cost index shift on the sampled trajectory — like Bass Clef vs. Treble Clef playing
+  //   the same sheet music with deterministic intervalic guarantees on Order N):
+  //   - N ≡ 0 (mod 4): exact lattice lock (N/4 lands on an Order-N vertex)
+  //   - N ≡ 2 (mod 4): half-step antipodal mirror alignment
+  //   - N ≡ 1,3 (mod 4) (including all odd primes): strict quadrature interleaving between vertices
+  function kleinCosineState(kleinCosMorph, orderN, stride) {
+    var k = (typeof kleinCosMorph === 'number' && isFinite(kleinCosMorph))
+      ? clamp(kleinCosMorph, 0, 3)
+      : 0;
+    var kv = kleinV4State(k, 'off');
+    var N = clamp(Math.round(orderN != null ? orderN : 19), 3, 96);
+    var st = Math.max(1, Math.round(stride != null ? stride : 1));
+    var mod4 = N % 4;
+    var clefLock = (mod4 === 0);
+    var halfLock = (mod4 === 2);
+    var interleaved = (mod4 === 1 || mod4 === 3);
+    var shiftSteps = N / 4;
+    var alignmentTag = clefLock ? '4|N LOCK' : (halfLock ? '2|N HALF' : 'INTERLEAVE');
+    return {
+      active: k > 0.01,
+      kleinCosMorph: kv.kleinMorph,
+      antiWeight: kv.antiWeight,
+      conjWeight: kv.conjWeight,
+      antiScale: kv.antiScale,
+      conjYScale: kv.conjYScale,
+      showAnti: kv.showAnti,
+      showConj: kv.showConj,
+      mode: kv.mode,
+      label: kv.label,
+      orderN: N,
+      stride: st,
+      mod4: mod4,
+      shiftSteps: shiftSteps,
+      clefLock: clefLock,
+      halfLock: halfLock,
+      interleaved: interleaved,
+      alignmentTag: alignmentTag
+    };
+  }
+
   // THE single twin truth (HARMONY_ENGINE.md §7). One implementation, shared by
   // playhead() and by the agent layer's eval_point tool so both agree bit-for-bit:
   // - antipodal: (−x, −y, −z) — 180° rotation / audio polarity flip
   // - conjugate: ( x, −y,  z) — negative-frequency reflection across real axis
   // - realTrace: ( x,  0,  z) — midpoint (P + P̄)/2 where imaginary parts cancel
-  function twinOf(pt, mode) {
-    var m = mode || 'both';
-    var antipodal = pt ? { x: Math.fround(-pt.x), y: Math.fround(-pt.y), z: Math.fround(-pt.z) } : null;
-    var conjugate = pt ? { x: pt.x, y: Math.fround(-pt.y), z: pt.z } : null;
+  function twinOf(pt, mode, kleinMorph) {
+    var hasMorph = (typeof kleinMorph === 'number' && isFinite(kleinMorph));
+    var kv = hasMorph ? kleinV4State(kleinMorph, mode) : null;
+    var m = kv ? kv.mode : (mode || 'both');
+    var aS = kv ? kv.antiScale : -1;
+    var cS = kv ? kv.conjYScale : -1;
+    var antipodal = pt ? {
+      x: Math.fround(aS * pt.x),
+      y: Math.fround(aS * pt.y),
+      z: Math.fround(aS * pt.z)
+    } : null;
+    var conjugate = pt ? {
+      x: pt.x,
+      y: Math.fround(cS * pt.y),
+      z: pt.z
+    } : null;
     var realTrace = pt ? { x: pt.x, y: 0, z: pt.z } : null;
     var activeTwin = null;
     if (m === 'antipodal') activeTwin = antipodal;
@@ -5428,7 +6792,8 @@
       antipodal: antipodal,
       conjugate: conjugate,
       realTrace: realTrace,
-      mode: m
+      mode: m,
+      klein: kv
     };
   }
 
@@ -5456,7 +6821,18 @@
     if (pt && !pt.valid) pt = null;
 
     var mode = state.twinMode || (state.toggles && state.toggles.syzygy === false ? 'off' : 'both');
-    var tw = twinOf(pt, mode);
+    var km = (typeof state.kleinMorph === 'number' && isFinite(state.kleinMorph)) ? state.kleinMorph : undefined;
+    var tw = twinOf(pt, mode, km);
+
+    var kcm = (typeof state.kleinCosMorph === 'number' && isFinite(state.kleinCosMorph)) ? state.kleinCosMorph : 0;
+    var kvCos = kcm > 0.01 ? kleinCosineState(kcm, state.orderN, state.n) : null;
+    var cosPt = null, cosTw = null;
+    if (kvCos && points && points.length > 3) {
+      var cosIdx = (idx + Math.round(points.length * 0.25)) % points.length;
+      cosPt = points[cosIdx];
+      if (cosPt && !cosPt.valid) cosPt = null;
+      if (cosPt) cosTw = twinOf(cosPt, kvCos.mode, kcm);
+    }
 
     return {
       point: pt,
@@ -5464,7 +6840,12 @@
       antipodal: tw.antipodal,
       conjugate: tw.conjugate,
       realTrace: tw.realTrace,
-      mode: mode,
+      mode: tw.mode,
+      klein: tw.klein,
+      kleinCos: kvCos,
+      cosPoint: cosPt,
+      cosAntipodal: cosTw ? cosTw.antipodal : null,
+      cosConjugate: cosTw ? cosTw.conjugate : null,
       idx: idx,
       effT: effT,
       stepIdx: stepIdx
@@ -5811,6 +7192,418 @@
     var tbl = { rev: rev, hann: hann, cosT: cosT, sinT: sinT, re: new Float32Array(n), im: new Float32Array(n) };
     _fftCache[n] = tbl;
     return tbl;
+  }
+
+  // Exact Discrete Hilbert Transform H{s} via cached Radix-2 Cooley-Tukey FFT.
+  // Returns the 90-degree quadrature partner w[i] = H{s}[i] for arbitrary-length signal s:
+  //   H{cos(wt)} = +sin(wt), H{sin(wt)} = -cos(wt), preserving envelope & 4D norm s^2 + w^2.
+  function hilbertQuadrature(signal) {
+    var len = signal && signal.length ? signal.length : 0;
+    var out = new Float32Array(len);
+    if (len < 4) return out;
+
+    // Choose power-of-2 FFT size (preserve exact length if already power-of-2 in [32..1024])
+    var n = 256;
+    if ((len & (len - 1)) === 0 && len >= 32 && len <= 1024) {
+      n = len;
+    } else if (len > 256) {
+      n = 512;
+    } else if (len <= 64) {
+      n = 64;
+    } else if (len <= 128) {
+      n = 128;
+    }
+
+    var tbl = getFftTables(n);
+    var re = tbl.re, im = tbl.im, rev = tbl.rev;
+
+    // Resample onto uniform power-of-2 grid (exact copy when n === len)
+    // Detrend non-periodic endpoint ramps (e.g. z = R*u on 3D Morlet) so periodic FFT Hilbert
+    // has zero wrap cliff / logarithmic edge horn while periodic curves stay 100% bit-identical!
+    var s0 = Number(signal[0]) || 0;
+    var sLast = Number(signal[len - 1]) || 0;
+    var sMin = s0, sMax = s0;
+    for (var mm = 1; mm < len; mm++) {
+      var vm = Number(signal[mm]) || 0;
+      if (vm < sMin) sMin = vm;
+      if (vm > sMax) sMax = vm;
+    }
+    var jump = sLast - s0;
+    var span = sMax - sMin;
+    var detrend = span > 1e-6 && Math.abs(jump) > 0.15 * span;
+    var denom = Math.max(1, len - 1);
+
+    for (var i = 0; i < n; i++) {
+      var v;
+      if (n === len) {
+        v = (Number(signal[i]) || 0) - (detrend ? (s0 + jump * (i / denom)) : 0);
+      } else {
+        var pos = (i / n) * len;
+        var i0 = Math.floor(pos) % len;
+        var i1 = (i0 + 1) % len;
+        var fr = pos - Math.floor(pos);
+        var raw0 = (Number(signal[i0]) || 0) - (detrend ? (s0 + jump * (i0 / denom)) : 0);
+        var raw1 = (Number(signal[i1]) || 0) - (detrend ? (s0 + jump * (i1 / denom)) : 0);
+        v = raw0 * (1 - fr) + raw1 * fr;
+      }
+      re[rev[i]] = v;
+      im[rev[i]] = 0;
+    }
+
+    // Forward FFT
+    for (var size = 2; size <= n; size <<= 1) {
+      var half = size >> 1;
+      var step = n / size;
+      for (var st = 0; st < n; st += size) {
+        for (var k = 0; k < half; k++) {
+          var ti = k * step;
+          var wr = tbl.cosT[ti], wi = tbl.sinT[ti];
+          var i0 = st + k, i1 = i0 + half;
+          var tr = wr * re[i1] - wi * im[i1];
+          var tiVal = wr * im[i1] + wi * re[i1];
+          re[i1] = re[i0] - tr;
+          im[i1] = im[i0] - tiVal;
+          re[i0] += tr;
+          im[i0] += tiVal;
+        }
+      }
+    }
+
+    // Exact analytic Hilbert multiplier:
+    //   DC (0) & Nyquist (n/2) -> 0
+    //   1..n/2-1 (pos freq)    -> * (-i): (re, im) -> (im, -re)
+    //   n/2+1..n-1 (neg freq)  -> * (+i): (re, im) -> (-im, re)
+    // Then conjugate im for inverse FFT via the same forward butterfly!
+    var halfN = n >> 1;
+    var tmpRe = new Float32Array(n);
+    var tmpIm = new Float32Array(n);
+    tmpRe[0] = 0; tmpIm[0] = 0;
+    tmpRe[halfN] = 0; tmpIm[halfN] = 0;
+    for (var k1 = 1; k1 < halfN; k1++) {
+      tmpRe[k1] = im[k1];
+      tmpIm[k1] = re[k1]; // -(-re) for conj(H[k])
+    }
+    for (var k2 = halfN + 1; k2 < n; k2++) {
+      tmpRe[k2] = -im[k2];
+      tmpIm[k2] = -re[k2]; // -(re) for conj(H[k])
+    }
+    for (var b = 0; b < n; b++) {
+      re[rev[b]] = tmpRe[b];
+      im[rev[b]] = tmpIm[b];
+    }
+
+    // Inverse FFT (re[i] / n)
+    for (var size2 = 2; size2 <= n; size2 <<= 1) {
+      var half2 = size2 >> 1;
+      var step2 = n / size2;
+      for (var st2 = 0; st2 < n; st2 += size2) {
+        for (var k3 = 0; k3 < half2; k3++) {
+          var ti2 = k3 * step2;
+          var wr2 = tbl.cosT[ti2], wi2 = tbl.sinT[ti2];
+          var j0 = st2 + k3, j1 = j0 + half2;
+          var tr2 = wr2 * re[j1] - wi2 * im[j1];
+          var tiVal2 = wr2 * im[j1] + wi2 * re[j1];
+          re[j1] = re[j0] - tr2;
+          im[j1] = im[j0] - tiVal2;
+          re[j0] += tr2;
+          im[j0] += tiVal2;
+        }
+      }
+    }
+
+    var invN = 1 / n;
+    for (var o = 0; o < len; o++) {
+      if (n === len) {
+        out[o] = Math.fround(re[o] * invN);
+      } else {
+        var posO = (o / len) * n;
+        var p0 = Math.floor(posO) % n;
+        var p1 = (p0 + 1) % n;
+        var frO = posO - Math.floor(posO);
+        out[o] = Math.fround((re[p0] * (1 - frO) + re[p1] * frO) * invN);
+      }
+    }
+    return out;
+  }
+
+  // Smooth polarity color mapping for 4D Phase Rotation cos(beta) in [-1, +1]:
+  //   +1 (normal polarity) -> cyan #36d6c8 | 0 (90 deg quadrature) -> gold #ffd166 | -1 (inverted) -> magenta #ff5ca8
+  function phase4dColor(betaDeg) {
+    var b = Number(betaDeg || 0);
+    if (!isFinite(b)) b = 0;
+    var rad = (b * PI) / 180;
+    var c = clamp(Math.cos(rad), -1, 1);
+    var r, g, bl;
+    if (c >= 0) {
+      // Gold (255, 209, 102) -> Cyan (54, 214, 200)
+      r  = Math.round(255 + c * (54 - 255));
+      g  = Math.round(209 + c * (214 - 209));
+      bl = Math.round(102 + c * (200 - 102));
+    } else {
+      // Gold (255, 209, 102) -> Magenta-Coral (255, 92, 168)
+      var k = -c;
+      r  = 255;
+      g  = Math.round(209 + k * (92 - 209));
+      bl = Math.round(102 + k * (168 - 102));
+    }
+    return {
+      r: r / 255, g: g / 255, b: bl / 255,
+      css: 'rgb(' + r + ',' + g + ',' + bl + ')',
+      polarity: Math.fround(c),
+      label: c > 0.25 ? '+POLAR' : (c < -0.25 ? '−INVERT' : 'QUAD 90°')
+    };
+  }
+
+  // Unitary 4D Phase Rotation (Serum-2 style analytic wavetable frame rotation in C^2):
+  //   y'(beta) = y * cos(beta) - H{y} * sin(beta),   w_y'(beta) = y * sin(beta) + H{y} * cos(beta)
+  //   z'(beta) = z * cos(beta) - H{z} * sin(beta),   w_z'(beta) = z * sin(beta) + H{z} * cos(beta)
+  // Strictly preserves pointwise 4D norm y'^2 + w_y'^2 + z'^2 + w_z'^2 === y^2 + H{y}^2 + z^2 + H{z}^2,
+  // smoothly inverting polarity at beta = +/-180 deg without energy collapse.
+  function rotatePhase4D(points, betaDeg, opts) {
+    opts = opts || {};
+    var bRaw = Number(betaDeg != null ? betaDeg : 0);
+    if (!isFinite(bRaw)) bRaw = 0;
+    var normDeg = ((((bRaw + 180) % 360) + 360) % 360) - 180;
+    var rad = (normDeg * PI) / 180;
+    var cosB = Math.cos(rad);
+    var sinB = Math.sin(rad);
+    var col = phase4dColor(normDeg);
+
+    if (!points || !points.length || Math.abs(normDeg) <= 0.05) {
+      return {
+        active: false,
+        betaDeg: 0,
+        betaRad: 0,
+        cosB: 1,
+        sinB: 0,
+        polarity: 1,
+        polarityLabel: '+POLAR',
+        color: col,
+        norm4DDrift: 0,
+        points: points || []
+      };
+    }
+
+    var len = points.length;
+    var ys = new Float32Array(len);
+    var zs = new Float32Array(len);
+    var zSq = 0;
+    for (var i = 0; i < len; i++) {
+      var pt = points[i];
+      if (pt && pt.valid) {
+        ys[i] = Number(pt.y || 0);
+        var zv = Number(pt.z || 0);
+        zs[i] = zv;
+        zSq += zv * zv;
+      }
+    }
+    var wy = hilbertQuadrature(ys);
+    var hasZ = zSq > 1e-8;
+    var wz = hasZ ? hilbertQuadrature(zs) : null;
+
+    var out = new Array(len);
+    var eBefore = 0, eAfter = 0;
+    for (var j = 0; j < len; j++) {
+      var p0 = points[j];
+      if (!p0 || !p0.valid) {
+        out[j] = p0;
+        continue;
+      }
+      var x = Number(p0.x || 0);
+      var y = ys[j];
+      var z = zs[j];
+      var hy = wy[j];
+      var hz = wz ? wz[j] : 0;
+
+      var yNew = y * cosB - hy * sinB;
+      var wYNew = y * sinB + hy * cosB;
+      var zNew = hasZ ? (z * cosB - hz * sinB) : z;
+      var wZNew = hasZ ? (z * sinB + hz * cosB) : 0;
+
+      eBefore += y * y + hy * hy + z * z + hz * hz;
+      eAfter  += yNew * yNew + wYNew * wYNew + zNew * zNew + wZNew * wZNew;
+
+      var wMag = Math.sqrt(wYNew * wYNew + wZNew * wZNew);
+      var np = {
+        x: Math.fround(x),
+        y: Math.fround(yNew),
+        z: Math.fround(zNew),
+        w: Math.fround(wYNew >= 0 ? wMag : -wMag),
+        valid: true
+      };
+      if (p0.i !== undefined) { np.i = p0.i; np.q = Math.fround(yNew); }
+      out[j] = np;
+    }
+
+    var drift = eBefore > 1e-10 ? Math.abs(eAfter - eBefore) / eBefore : 0;
+    return {
+      active: true,
+      betaDeg: Math.fround(normDeg),
+      betaRad: Math.fround(rad),
+      cosB: Math.fround(cosB),
+      sinB: Math.fround(sinB),
+      polarity: Math.fround(cosB),
+      polarityLabel: col.label,
+      color: col,
+      norm4DDrift: Math.fround(drift),
+      points: out
+    };
+  }
+
+  // Exact classical hollow-sphere moment-of-inertia ratio:
+  //   I_hollow(eta) / I_solid = (1 - eta^5) / (1 - eta^3)
+  //                           = (1 + eta + eta^2 + eta^3 + eta^4) / (1 + eta + eta^2) in [1, 5/3]
+  // Strictly singularity-free at eta -> 1-!
+  function hollowSphereInertiaRatio(eta) {
+    var e = clamp(Number(eta || 0), 0, 1);
+    var e2 = e * e;
+    var num = 1 + e + e2 + e2 * e + e2 * e2;
+    var den = 1 + e + e2;
+    return Math.fround(num / den);
+  }
+
+  // Stage 5K: Fluid-Driven Trackball Roll State (SU(2) unit quaternion around fixed epicenter)
+  function createTrackballRoll() {
+    var st = {
+      q: [1, 0, 0, 0],     // [qw, qx, qy, qz]
+      omega: [0, 0, 0],    // [wx, wy, wz]
+      berryPhase: 0,
+      rollSpeed: 0,
+      steps: 0,
+      reset: function () {
+        st.q[0] = 1; st.q[1] = 0; st.q[2] = 0; st.q[3] = 0;
+        st.omega[0] = 0; st.omega[1] = 0; st.omega[2] = 0;
+        st.berryPhase = 0;
+        st.rollSpeed = 0;
+        st.steps = 0;
+      }
+    };
+    return st;
+  }
+
+  // Two-way Fluid-Driven Trackball Coupling (2D Eikonal Tank slope nabla u <-> Rolling Hollow Sphere omega)
+  // Scaled natively by Floor Depth, Gain amp, Hollow-Sphere Inertia mu_I(eta), and State-Space Scale (sigma, T, Phi)!
+  function stepTrackballRoll(tb, tank, state, opts) {
+    state = state || {};
+    opts = opts || {};
+    if (!tb) tb = createTrackballRoll();
+    var fluidRoll = clamp(Number(opts.fluidRoll != null ? opts.fluidRoll : (state.fluidRoll || 0)), 0, 1);
+    var R = Math.max(0.1, Number(state.r != null ? state.r : 1));
+    var rIn = clamp(Number(state.rIn != null ? state.rIn : 0.45), 0, R);
+    var eta = clamp(rIn / R, 0, 1);
+    var inertiaRatio = hollowSphereInertiaRatio(eta);
+    var ss = stateSpaceScale(state);
+
+    if (fluidRoll <= 1e-4) {
+      // Gently relax back to identity orientation when Fluid Roll is disengaged
+      tb.q[0] += (1 - tb.q[0]) * 0.22;
+      tb.q[1] *= 0.78; tb.q[2] *= 0.78; tb.q[3] *= 0.78;
+      var qn0 = Math.hypot(tb.q[0], tb.q[1], tb.q[2], tb.q[3]) || 1;
+      tb.q[0] /= qn0; tb.q[1] /= qn0; tb.q[2] /= qn0; tb.q[3] /= qn0;
+      tb.omega[0] *= 0.6; tb.omega[1] *= 0.6; tb.omega[2] *= 0.6;
+      tb.rollSpeed = Math.fround(Math.hypot(tb.omega[0], tb.omega[1], tb.omega[2]));
+      return {
+        active: false,
+        q: [Math.fround(tb.q[0]), Math.fround(tb.q[1]), Math.fround(tb.q[2]), Math.fround(tb.q[3])],
+        omega: [Math.fround(tb.omega[0]), Math.fround(tb.omega[1]), Math.fround(tb.omega[2])],
+        rollSpeed: tb.rollSpeed,
+        inertiaRatio: inertiaRatio,
+        gradX: 0,
+        gradZ: 0,
+        berryPhase: Math.fround(tb.berryPhase),
+        wakeAmp: 0,
+        radiancePotential: ss.radiancePotential
+      };
+    }
+
+    // 1. Sample 3x3 smoothed surface gradient nabla u_tank(0, 0) right beneath the epicenter
+    var gradX = 0, gradZ = 0;
+    if (tank && typeof tank.getField === 'function' && tank.size >= 8) {
+      var N = tank.size;
+      var uT = tank.getField();
+      var mid = Math.floor(N * 0.5);
+      var gxAcc = 0, gzAcc = 0, gCnt = 0;
+      for (var dj = -1; dj <= 1; dj++) {
+        for (var di = -1; di <= 1; di++) {
+          var ci = mid + di, cj = mid + dj;
+          if (ci > 1 && ci < N - 2 && cj > 1 && cj < N - 2) {
+            var idx = cj * N + ci;
+            gxAcc += 0.5 * (uT[idx + 1] - uT[idx - 1]);
+            gzAcc += 0.5 * (uT[idx + N] - uT[idx - N]);
+            gCnt++;
+          }
+        }
+      }
+      if (gCnt > 0) {
+        gradX = clamp((gxAcc / gCnt) * (N * 0.14), -2.5, 2.5);
+        gradZ = clamp((gzAcc / gCnt) * (N * 0.14), -2.5, 2.5);
+      }
+    }
+
+    // 2. Floor / Octave / Gain coupled torque around horizontal floor hinge (omega_x ~ +gradZ, omega_z ~ -gradX)
+    var floorDepth = clamp(Number(state.floorDepth != null ? state.floorDepth : 0.68), 0.15, 1.4);
+    var floorSmooth = clamp(Number(state.floorSmooth != null ? state.floorSmooth : 0.52), 0, 1);
+    var amp = clamp(Number(state.amp != null ? state.amp : 1.0), 0.2, 2.5);
+    var betaRad = ((Number(state.phase4dDeg || 0)) * PI) / 180;
+    var effGain = fluidRoll * floorDepth * Math.sqrt(amp) * clamp(ss.radiancePotential, 0.35, 2.5) * 0.55;
+    var dt = clamp(0.18 * ss.pdeStepScale, 0.04, 0.32);
+    var damp = clamp(0.06 + 0.16 * floorSmooth, 0.04, 0.35);
+
+    var tauX = effGain * gradZ;
+    var tauZ = -effGain * gradX;
+    // 4D chirality couples gently into vertical spin around Y (holonomy / Berry twist)
+    var tauY = fluidRoll * 0.12 * Math.sin(betaRad) * clamp(ss.radiancePotential, 0.5, 2.0);
+
+    var shouldStep = opts.step !== false && !state.staticMode;
+    var wakeAmp = 0;
+    if (shouldStep) {
+      tb.omega[0] = clamp((tb.omega[0] + (tauX / inertiaRatio) * dt) * (1 - damp), -2.4, 2.4);
+      tb.omega[1] = clamp((tb.omega[1] + (tauY / inertiaRatio) * dt) * (1 - damp), -2.4, 2.4);
+      tb.omega[2] = clamp((tb.omega[2] + (tauZ / inertiaRatio) * dt) * (1 - damp), -2.4, 2.4);
+
+      // Exact unit-quaternion kinematics dq/dt = 0.5 * (0, omega) x q
+      var qw = tb.q[0], qx = tb.q[1], qy = tb.q[2], qz = tb.q[3];
+      var wx = tb.omega[0], wy = tb.omega[1], wz = tb.omega[2];
+      var halfDt = 0.5 * dt;
+      var nw = qw + halfDt * (-wx * qx - wy * qy - wz * qz);
+      var nx = qx + halfDt * ( wx * qw + wy * qz - wz * qy);
+      var ny = qy + halfDt * (-wx * qz + wy * qw + wz * qx);
+      var nz = qz + halfDt * ( wx * qy - wy * qx + wz * qw);
+      var qNorm = Math.hypot(nw, nx, ny, nz) || 1;
+      tb.q[0] = nw / qNorm;
+      tb.q[1] = nx / qNorm;
+      tb.q[2] = ny / qNorm;
+      tb.q[3] = nz / qNorm;
+
+      tb.berryPhase += (wx * tb.q[3] - wz * tb.q[1]) * dt;
+      tb.steps++;
+
+      // 3. Backward Link (Rolling Sphere omega -> 2D Eikonal Tank odd-parity dipole wake)
+      var horizSpd = Math.hypot(wx, wz);
+      if (tank && typeof tank.injectPulse === 'function' && horizSpd > 0.004) {
+        // Advancing rim velocity direction v = omega x (-y_hat) = (+wz, -wx)
+        var vx = wz / horizSpd;
+        var vz = -wx / horizSpd;
+        var rhoC = clamp(Math.max(0.22, eta * 0.85), 0.22, 0.84);
+        wakeAmp = clamp(fluidRoll * horizSpd * 0.14 * clamp(ss.radiancePotential, 0.5, 2.0), 0, 0.16);
+        tank.injectPulse( vx * rhoC,  vz * rhoC,  wakeAmp, 0.11);
+        tank.injectPulse(-vx * rhoC, -vz * rhoC, -wakeAmp, 0.11);
+      }
+    }
+
+    tb.rollSpeed = Math.fround(Math.hypot(tb.omega[0], tb.omega[1], tb.omega[2]));
+    return {
+      active: true,
+      q: [Math.fround(tb.q[0]), Math.fround(tb.q[1]), Math.fround(tb.q[2]), Math.fround(tb.q[3])],
+      omega: [Math.fround(tb.omega[0]), Math.fround(tb.omega[1]), Math.fround(tb.omega[2])],
+      rollSpeed: tb.rollSpeed,
+      inertiaRatio: inertiaRatio,
+      gradX: Math.fround(gradX),
+      gradZ: Math.fround(gradZ),
+      berryPhase: Math.fround(tb.berryPhase),
+      wakeAmp: Math.fround(wakeAmp),
+      radiancePotential: ss.radiancePotential
+    };
   }
 
   function fftMag(pcm, startIdx, fftSize) {
@@ -6266,6 +8059,2073 @@
     };
   }
 
+  // ---- §6 Unified Triad Foundations (Ramanujan Chime ⇌ BitWave ⇌ ItWave) ----
+  // Pure, deterministic primitives implementing FOURIER-SPEC.md (§1.2, §1.3, §1.5, §4.2, §6.3, §6.5)
+  // and SUITE-CAUSALITY.md (§2.1-2.4, §3, §4, §5). Zero DOM, zero timestamps, float32-consistent.
+
+  var TRIAD_CHANNEL_PROFILES = {
+    'musical-log':      { id: 'musical-log',      freqAxis: 'log',    fMin: 16.35, fMax: 16744.0, defaultRows: 512, defaultColsPerSec: 24, defaultSlotDur: 0.25, condMode: 'raw' },
+    'mobile-air':       { id: 'mobile-air',       freqAxis: 'linear', fMin: 300.0, fMax: 8000.0,  defaultRows: 256, defaultColsPerSec: 20, defaultSlotDur: 0.25, condMode: 'outline' },
+    'radio-narrow':     { id: 'radio-narrow',     freqAxis: 'linear', fMin: 350.0, fMax: 2950.0,  defaultRows: 128, defaultColsPerSec: 16, defaultSlotDur: 0.25, condMode: 'outline' },
+    'physical-archive': { id: 'physical-archive', freqAxis: 'linear', fMin: 200.0, fMax: 12000.0, defaultRows: 256, defaultColsPerSec: 32, defaultSlotDur: 0.25, condMode: 'outline' }
+  };
+
+  function nibblesToHexStr(nibbles) {
+    var out = '';
+    for (var i = 0; i < nibbles.length; i++) {
+      out += clamp(Math.round(nibbles[i] || 0), 0, 15).toString(16).toUpperCase();
+    }
+    return out;
+  }
+
+  function combineNibbleArrays(a, b, op) {
+    var n = Math.max(a.length, b.length);
+    var out = new Array(n);
+    var carry = 0;
+    if (op === 'add' || op === 'sub') {
+      for (var j = n - 1; j >= 0; j--) {
+        var va = a[j % a.length] || 0;
+        var vb = b[j % b.length] || 0;
+        if (op === 'add') {
+          var sum = va + vb + carry;
+          out[j] = sum & 0xF;
+          carry = sum >> 4;
+        } else {
+          var diff = va - vb - carry;
+          if (diff < 0) { out[j] = (diff + 16) & 0xF; carry = 1; }
+          else { out[j] = diff & 0xF; carry = 0; }
+        }
+      }
+      return out;
+    }
+    for (var i = 0; i < n; i++) {
+      var xa = a[i % a.length] || 0;
+      var xb = b[i % b.length] || 0;
+      if (op === 'and') out[i] = xa & xb;
+      else if (op === 'or') out[i] = xa | xb;
+      else if (op === 'xor') out[i] = xa ^ xb;
+      else out[i] = xa;
+    }
+    return out;
+  }
+
+  function quantizeSamplesToHex(samples, nibbleCount, normMax) {
+    var M = clamp(Math.round(nibbleCount || 16), 2, 64);
+    var scale = (typeof normMax === 'number' && normMax > 1e-9) ? normMax : 1.0;
+    var nibs = new Array(M);
+    var len = (samples && samples.length) ? samples.length : 0;
+    for (var i = 0; i < M; i++) {
+      if (!len) {
+        nibs[i] = 8;
+      } else {
+        var idx = Math.floor((i / M) * len) % len;
+        nibs[i] = unitToNibble((samples[idx] || 0) / scale);
+      }
+    }
+    return { nibbles: nibs, hex: nibblesToHexStr(nibs), widthBits: M * 4 };
+  }
+
+  // Compute Schroeder minimum-crest quadratic phase progression phi_p = pi * p * (p - 1) / P (FOURIER-SPEC §1.5)
+  function schroederPhases(rows) {
+    var P = clamp(Math.round(rows || 64), 2, 2048);
+    var out = new Float32Array(P);
+    for (var p = 0; p < P; p++) {
+      out[p] = p <= 1 ? 0 : Math.fround((PI * p * (p - 1)) / P);
+    }
+    return out;
+  }
+
+  // Compute frequency axis grid (linear or log) for a channel profile (FOURIER-SPEC §4.1)
+  function channelFreqGrid(rows, opts) {
+    opts = opts || {};
+    var prof = TRIAD_CHANNEL_PROFILES[opts.profile] || TRIAD_CHANNEL_PROFILES['musical-log'];
+    var P = clamp(Math.round(rows || prof.defaultRows), 2, 2048);
+    var freqAxis = (opts.freqAxis === 'linear' || opts.freqAxis === 'log') ? opts.freqAxis : prof.freqAxis;
+    var fMin = Math.max(1, Number(opts.fMin != null ? opts.fMin : prof.fMin));
+    var fMax = Math.max(fMin + 1, Number(opts.fMax != null ? opts.fMax : prof.fMax));
+    var freqs = new Float32Array(P);
+    var ratio = fMax / fMin;
+    for (var p = 0; p < P; p++) {
+      var u = P > 1 ? p / (P - 1) : 0;
+      freqs[p] = Math.fround(freqAxis === 'linear' ? (fMin + u * (fMax - fMin)) : (fMin * Math.pow(ratio, u)));
+    }
+    return {
+      profile: prof.id,
+      freqAxis: freqAxis,
+      fMin: Math.fround(fMin),
+      fMax: Math.fround(fMax),
+      bandwidthHz: Math.fround(fMax - fMin),
+      rows: P,
+      freqs: freqs
+    };
+  }
+
+  // 1. Unified Cross-Dimensional Monad S_d(N) = A_d * (cos theta_N, sin theta_N)
+  //    & Missing Cosine Partner of the Hollow Sphere Radius (FOURIER-SPEC §6.5).
+  function crossDimensionalMonad(state, opts) {
+    state = state || {};
+    opts = opts || {};
+    var R = Math.max(0.05, Number(state.r != null ? state.r : 1.0));
+    var rawRIn = Number(state.rIn != null ? state.rIn : 0.45);
+    var rIn = clamp(rawRIn, 0, R);
+    var eta = clamp(rIn / R, 0, 1);
+
+    // Radial cosine complement: sin(psi) = r/R, cos(psi) = sqrt(R^2 - r^2)/R = H/R
+    var sinPsi = eta;
+    var cosPsi = Math.sqrt(Math.max(0, 1 - eta * eta));
+    var psiRad = Math.asin(sinPsi);
+    var throatHalfH = R * cosPsi;
+    var outerArea = PI * R * R;
+    var cavityArea = outerArea * sinPsi * sinPsi;
+    var solidRingArea = outerArea * cosPsi * cosPsi;
+    var shellVol = (4 / 3) * PI * (R * R * R - rIn * rIn * rIn);
+    var throatVol = (4 / 3) * PI * R * R * R * cosPsi * cosPsi * cosPsi;
+
+    // Modular phase wrap theta_N = 2*pi*(N mod M)/M (or continuous playT / phaseRad)
+    var M = Math.max(1, Math.round(Number(opts.M != null ? opts.M : (state.orderN || 16))));
+    var hasDiscreteN = opts.N != null && isFinite(Number(opts.N));
+    var N = hasDiscreteN ? Math.round(Number(opts.N)) : Math.round(((state.playT || 0) * M));
+    var nMod = ((N % M) + M) % M;
+    var thetaRad = hasDiscreteN
+      ? ((TAU * nMod) / M)
+      : (TAU * frac((state.playT || 0) + ((state.phaseRad || 0) / TAU)));
+
+    var cosT = Math.cos(thetaRad);
+    var sinT = Math.sin(thetaRad);
+    var carrier = Number(opts.carrier != null ? opts.carrier : shellVol);
+
+    // Free Z_4 quarter-turn delta ladder: Delta(c, s) = (-s, +c)
+    var z4 = [
+      { step: 0, label: 'P',   cos: Math.fround(carrier * cosT),  sin: Math.fround(carrier * sinT) },
+      { step: 1, label: 'ΔP',  cos: Math.fround(-carrier * sinT), sin: Math.fround(carrier * cosT) },
+      { step: 2, label: '−P',  cos: Math.fround(-carrier * cosT), sin: Math.fround(-carrier * sinT) },
+      { step: 3, label: '−ΔP', cos: Math.fround(carrier * sinT),  sin: Math.fround(-carrier * cosT) }
+    ];
+
+    // Free conjugate / antipodal bus projections
+    var pCos = carrier * cosT;
+    var pSin = carrier * sinT;
+    var conjCos = pCos;
+    var conjSin = -pSin;
+
+    var betaDeg4 = Number(opts.betaDeg != null ? opts.betaDeg : (state.phase4dDeg || 0));
+    if (!isFinite(betaDeg4)) betaDeg4 = 0;
+    var betaRad4 = (betaDeg4 * PI) / 180;
+    var cosB4 = Math.cos(betaRad4);
+    var sinB4 = Math.sin(betaRad4);
+
+    return {
+      R: Math.fround(R),
+      rIn: Math.fround(rIn),
+      eta: Math.fround(eta),
+      radial: {
+        psiRad: Math.fround(psiRad),
+        psiDeg: Math.fround((psiRad * 180) / PI),
+        sinPsi: Math.fround(sinPsi),
+        cosPsi: Math.fround(cosPsi),
+        identitySum: Math.fround(sinPsi * sinPsi + cosPsi * cosPsi),
+        throatHalfH: Math.fround(throatHalfH),
+        outerArea: Math.fround(outerArea),
+        cavityArea: Math.fround(cavityArea),
+        solidRingArea: Math.fround(solidRingArea),
+        shellVolume: Math.fround(shellVol),
+        throatVolume: Math.fround(throatVol)
+      },
+      phase: {
+        M: M,
+        N: N,
+        nMod: nMod,
+        thetaRad: Math.fround(thetaRad),
+        thetaDeg: Math.fround((thetaRad * 180) / PI),
+        unitCos: Math.fround(cosT),
+        unitSin: Math.fround(sinT)
+      },
+      plane4d: {
+        active: Math.abs(betaDeg4) > 0.5,
+        betaDeg: Math.fround(betaDeg4),
+        betaRad: Math.fround(betaRad4),
+        cosBeta: Math.fround(cosB4),
+        sinBeta: Math.fround(sinB4),
+        identitySum: Math.fround(cosB4 * cosB4 + sinB4 * sinB4),
+        polarityLabel: cosB4 > 0.25 ? '+POLAR' : (cosB4 < -0.25 ? '−INVERT' : 'QUAD 90°')
+      },
+      carrier: Math.fround(carrier),
+      point: { cos: Math.fround(pCos), sin: Math.fround(pSin) },
+      z4: z4,
+      twins: {
+        P:         { cos: Math.fround(pCos),          sin: Math.fround(pSin) },
+        conj:      { cos: Math.fround(conjCos),       sin: Math.fround(conjSin) },
+        antipodal: { cos: Math.fround(-pCos),         sin: Math.fround(-pSin) },
+        mid:       { cos: Math.fround(0.5 * (pCos + conjCos)), sin: Math.fround(0.5 * (pSin + conjSin)) },
+        side:      { cos: Math.fround(0.5 * (pCos - conjCos)), sin: Math.fround(0.5 * (pSin - conjSin)) },
+        nullSum:   { cos: 0, sin: 0 }
+      }
+    };
+  }
+
+  // 1b. Free-Compute Phase phi "P-Family" Conductor (e^(i*phi) -> Chime V_4, BitWave ROL, ItWave I/Q Lane)
+  //     Zero FFT / zero envelope recompute: one scalar angle conducts P, P_bar, -P, -P_bar across the triad.
+  function pFamilyPhaseState(state, playT, opts) {
+    state = state || {};
+    opts = opts || {};
+    var phaseRad = Number(state.phaseRad || 0);
+    var f = (typeof state.f === 'number' && isFinite(state.f)) ? state.f : 1.0;
+    var tVal = (typeof playT === 'number' && isFinite(playT)) ? playT : Number(state.playT || 0);
+    var includePlayT = opts.includePlayT === true;
+    var totalPhi = includePlayT ? (phaseRad + TAU * f * tVal) : phaseRad;
+    var phiNorm = ((totalPhi % TAU) + TAU) % TAU;
+    var phiDeg = (phiNorm * 180) / PI;
+
+    var rawCos = Math.cos(phiNorm);
+    var rawSin = Math.sin(phiNorm);
+    if (Math.abs(rawCos) < 1e-12) rawCos = 0;
+    if (Math.abs(rawSin) < 1e-12) rawSin = 0;
+    var cosPhi = Math.fround(rawCos);
+    var sinPhi = Math.fround(rawSin);
+    var negSinPhi = sinPhi === 0 ? 0 : Math.fround(-sinPhi);
+
+    var quadrant = Math.min(4, Math.floor(phiDeg / 90) + 1);
+    var qLabels = ['+cos (P \u2248 P\u0304)', '+sin (Quad)', '\u2212cos (P \u2194 \u2212P)', '\u2212sin (Anti-Quad)'];
+    var widthBits = snapBitwaveWidth(opts.widthBits || 64);
+    var bitShiftK = Math.floor((phiNorm / TAU) * widthBits) % widthBits;
+
+    return {
+      phaseRad: Math.fround(phaseRad),
+      totalPhiRad: Math.fround(phiNorm),
+      phiDeg: Math.fround(phiDeg),
+      cosPhi: cosPhi,
+      sinPhi: sinPhi,
+      quadrant: quadrant,
+      quadrantLabel: qLabels[quadrant - 1],
+      widthBits: widthBits,
+      bitShiftK: bitShiftK,
+      iqMatrix: [
+        [cosPhi, negSinPhi],
+        [sinPhi, cosPhi]
+      ]
+    };
+  }
+
+  // 1c. Unified Effective Curve Projection (zero-allocation passthrough when lambda=0 & kappa=0)
+  //     Ensures 3D Stage, Order-N Strobe, Playhead, 1 · Scopes & 4 · Bit Lab stay bit-identical across collapse.
+  function effectiveCurveState(state, points, opts) {
+    state = state || {};
+    opts = opts || {};
+    var lam = clamp(Number(state.collapseLambda || 0), 0, 1);
+    var kap = clamp(Number(state.attractKappa || 0), 0, 1);
+    if (lam <= 1e-4 && kap <= 1e-4) {
+      return { active: false, points: points || [], profile: null, lambda: 0, kappa: 0 };
+    }
+    var colProf = cavityCollapseProfile(state, {
+      hex: opts.hex,
+      cosHex: opts.cosHex,
+      matchCycles: !!opts.matchCycles,
+      widthBits: opts.widthBits,
+      lambda: lam,
+      kappa: kap,
+      bins: opts.bins || 256
+    });
+    var colPts = new Array(colProf.bins);
+    for (var i = 0; i < colProf.bins; i++) {
+      colPts[i] = {
+        x: colProf.outX[i],
+        y: colProf.outY[i],
+        z: colProf.outZ[i],
+        i: colProf.outI[i],
+        q: colProf.outQ[i],
+        valid: true
+      };
+    }
+    return {
+      active: true,
+      points: colPts,
+      profile: colProf,
+      lambda: colProf.lambda,
+      kappa: colProf.kappa
+    };
+  }
+
+  // 2. Lossless Red Cavity Rails (±r) Additive Split (SUITE-CAUSALITY §2.4)
+  //    s_cavity(t) = clamp(s(t), -r, +r), s_shell(t) = s(t) - s_cavity(t) => s_cavity + s_shell === s.
+  function cavityShellSplit(samples, opts) {
+    opts = opts || {};
+    var arr = samples && samples.length ? samples : [];
+    var len = arr.length;
+    var R = Math.max(1e-6, Number(opts.R != null ? opts.R : (opts.r != null ? opts.r : 1.0)));
+    var rIn = clamp(Number(opts.rIn != null ? opts.rIn : (opts.eta != null ? Number(opts.eta) * R : 0.45 * R)), 0, R);
+    var eta = clamp(rIn / R, 0, 1);
+    var rail = opts.normalized ? eta : rIn;
+
+    var total = new Float32Array(len);
+    var cavity = new Float32Array(len);
+    var shell = new Float32Array(len);
+    var zones = new Array(len);
+    var zoneCounts = { '+shell': 0, '+cavity': 0, '-cavity': 0, '-shell': 0 };
+
+    var sqTotal = 0, sqCav = 0, sqShell = 0, maxReconErr = 0;
+    for (var i = 0; i < len; i++) {
+      var s = Math.fround(Number(arr[i]) || 0);
+      var c = Math.fround(clamp(s, -rail, rail));
+      var sh = Math.fround(s - c);
+      total[i] = s;
+      cavity[i] = c;
+      shell[i] = sh;
+
+      var err = Math.abs(Math.fround(c + sh) - s);
+      if (err > maxReconErr) maxReconErr = err;
+
+      var zTag;
+      if (s > rail) zTag = '+shell';
+      else if (s >= 0) zTag = '+cavity';
+      else if (s >= -rail) zTag = '-cavity';
+      else zTag = '-shell';
+      zones[i] = zTag;
+      zoneCounts[zTag]++;
+
+      sqTotal += s * s;
+      sqCav += c * c;
+      sqShell += sh * sh;
+    }
+
+    var invN = len > 0 ? (1 / len) : 0;
+    var rmsTotal = Math.sqrt(sqTotal * invN);
+    var rmsCavity = Math.sqrt(sqCav * invN);
+    var rmsShell = Math.sqrt(sqShell * invN);
+    var normScale = opts.normalized ? 1.0 : R;
+    var nibs = clamp(Math.round(opts.nibbles || 16), 2, 64);
+
+    return {
+      R: Math.fround(R),
+      rIn: Math.fround(rIn),
+      eta: Math.fround(eta),
+      rail: Math.fround(rail),
+      length: len,
+      total: total,
+      cavity: cavity,
+      shell: shell,
+      zones: zones,
+      zoneCounts: zoneCounts,
+      rmsTotal: Math.fround(rmsTotal),
+      rmsCavity: Math.fround(rmsCavity),
+      rmsShell: Math.fround(rmsShell),
+      cavityEnergyShare: sqTotal > 1e-12 ? Math.fround(sqCav / sqTotal) : 0,
+      shellEnergyShare: sqTotal > 1e-12 ? Math.fround(sqShell / sqTotal) : 0,
+      maxReconErr: maxReconErr,
+      hexTotal: quantizeSamplesToHex(total, nibs, normScale).hex,
+      hexCavity: quantizeSamplesToHex(cavity, nibs, normScale).hex,
+      hexShell: quantizeSamplesToHex(shell, nibs, normScale).hex,
+      widthBits: nibs * 4
+    };
+  }
+
+  // 3. Cylinder -> Sphere vs. Cylinder -> Collapse Geometry & Analytical Bit-Depth Lens
+  //    (SUITE-CAUSALITY §§2.1-2.2, §4). Preserves lossless A = out + residual & dry = quant + quantErr.
+  function classifyTriadGeometry(lambda, opts) {
+    opts = opts || {};
+    if (opts.geometry === 'cylinder' || opts.geometry === 'sphere' || opts.geometry === 'collapse') {
+      return opts.geometry;
+    }
+    var lam = clamp(Number(lambda != null ? lambda : 0), 0, 1);
+    if (lam >= 0.85) return 'collapse';
+    if (opts.windowed === false) return 'cylinder';
+    return 'sphere';
+  }
+
+  function triadWindowWeight(u, windowType) {
+    if (windowType === 'gaussian' || windowType === 'morlet') {
+      var centered = (u - 0.5) * 6.0;
+      return Math.exp(-0.5 * centered * centered);
+    }
+    if (windowType === 'blackman-harris') {
+      return 0.35875 - 0.48829 * Math.cos(TAU * u) + 0.14128 * Math.cos(2 * TAU * u) - 0.01168 * Math.cos(3 * TAU * u);
+    }
+    // Periodic Hann default
+    return 0.5 * (1 - Math.cos(TAU * u));
+  }
+
+  function quantizeBitDepthSample(x, bitDepth) {
+    var v = clamp(x, -1, 1);
+    if (!bitDepth || bitDepth >= 32) return Math.fround(v);
+    if (bitDepth === 4) {
+      // Exact BitWave 16-level nibble quantization centered on 0x8 (0.0)
+      return Math.fround((unitToNibble(v) - 8) / 8);
+    }
+    var halfLevels = Math.pow(2, bitDepth - 1);
+    var q = clamp(Math.round(v * halfLevels), -halfLevels, halfLevels - 1);
+    return Math.fround(q / halfLevels);
+  }
+
+  function triadGeometryEnvelope(samples, opts) {
+    opts = opts || {};
+    var arr = samples && samples.length ? samples : [];
+    var len = arr.length;
+    var lambda = clamp(Number(opts.lambda != null ? opts.lambda : 0), 0, 1);
+    var latticePull = clamp(Number(opts.latticePull != null ? opts.latticePull : (opts.kappa != null ? opts.kappa : 0)), 0, 1);
+    var geometry = classifyTriadGeometry(lambda, opts);
+    var windowType = opts.windowType || 'hann';
+    var bitDepth = opts.bitDepth != null ? Number(opts.bitDepth) : 32;
+    var nibbleCount = clamp(Math.round(opts.nibbles || 16), 2, 64);
+
+    // Optional target BitWave skeleton K (defaults to 4-bit quantized version of samples)
+    var skelNibs;
+    if (opts.skeletonHex) {
+      skelNibs = parseHexNibbles(opts.skeletonHex).nibbles;
+    } else if (Array.isArray(opts.skeletonNibbles) && opts.skeletonNibbles.length >= 2) {
+      skelNibs = opts.skeletonNibbles;
+    } else {
+      skelNibs = quantizeSamplesToHex(arr, nibbleCount, 1.0).nibbles;
+    }
+    var skelCurve = sampleCyclicMonotoneNibbles(skelNibs, Math.max(1, len));
+
+    var dry = new Float32Array(len);
+    var windowed = new Float32Array(len);
+    var skeleton = new Float32Array(len);
+    var out = new Float32Array(len);
+    var residual = new Float32Array(len);
+    var quantized = new Float32Array(len);
+    var quantError = new Float32Array(len);
+
+    var sqDry = 0, sqRes = 0, sqQErr = 0, maxReconErr = 0;
+    for (var i = 0; i < len; i++) {
+      var u = len > 1 ? i / len : 0;
+      var sDry = Math.fround(clamp(Number(arr[i]) || 0, -1, 1));
+      var wVal = (geometry === 'sphere') ? triadWindowWeight(u, windowType) : 1.0;
+      var sWin = Math.fround(sDry * wVal);
+
+      // 4-bit nibble lattice / 0x8 midpoint attraction (SUITE-CAUSALITY §2.1)
+      var sNib = Math.fround((unitToNibble(sWin) - 8) / 8);
+      var sPulled = Math.fround(lerp(sWin, sNib, latticePull));
+      var sSkel = Math.fround(skelCurve[i] || 0);
+
+      // Geometry blend: cylinder = unwindowed sPulled, sphere = tapered sPulled, collapse = 1D skeleton K
+      var effLam = (geometry === 'collapse' && opts.lambda == null) ? 1.0 : lambda;
+      var sOut = Math.fround(lerp(sPulled, sSkel, effLam));
+      var sRes = Math.fround(sDry - sOut);
+      var sQ = quantizeBitDepthSample(sOut, bitDepth);
+      var sQErr = Math.fround(sOut - sQ);
+
+      dry[i] = sDry;
+      windowed[i] = sWin;
+      skeleton[i] = sSkel;
+      out[i] = sOut;
+      residual[i] = sRes;
+      quantized[i] = sQ;
+      quantError[i] = sQErr;
+
+      var rErr = Math.abs(Math.fround(sOut + sRes) - sDry);
+      if (rErr > maxReconErr) maxReconErr = rErr;
+
+      sqDry += sDry * sDry;
+      sqRes += sRes * sRes;
+      sqQErr += sQErr * sQErr;
+    }
+
+    var invN = len > 0 ? (1 / len) : 0;
+    var rmsDry = Math.sqrt(sqDry * invN);
+    var rmsResidual = Math.sqrt(sqRes * invN);
+    var rmsQuantErr = Math.sqrt(sqQErr * invN);
+    var residualDb = rmsResidual <= 1e-9 ? -Infinity : (20 * Math.log10(rmsResidual / Math.max(rmsDry, 1e-9)));
+    var quantSnrDb = rmsQuantErr <= 1e-9 ? Infinity : (20 * Math.log10(Math.max(rmsDry, 1e-9) / rmsQuantErr));
+
+    return {
+      geometry: geometry,
+      windowType: windowType,
+      lambda: Math.fround(lambda),
+      latticePull: Math.fround(latticePull),
+      bitDepth: bitDepth,
+      length: len,
+      dry: dry,
+      windowed: windowed,
+      skeleton: skeleton,
+      out: out,
+      residual: residual,
+      quantized: quantized,
+      quantError: quantError,
+      rmsDry: Math.fround(rmsDry),
+      rmsResidual: Math.fround(rmsResidual),
+      rmsQuantErr: Math.fround(rmsQuantErr),
+      residualDb: Number.isFinite(residualDb) ? Math.fround(residualDb) : -Infinity,
+      quantSnrDb: Number.isFinite(quantSnrDb) ? Math.fround(quantSnrDb) : Infinity,
+      maxReconErr: maxReconErr,
+      skeletonHex: nibblesToHexStr(skelNibs),
+      outHex: quantizeSamplesToHex(out, nibbleCount, 1.0).hex,
+      residualHex: quantizeSamplesToHex(residual, nibbleCount, 1.0).hex
+    };
+  }
+
+  // Extract normalized [-1, +1] quadrature (x/R, y/R) cycle arrays from state
+  function sampleNormalizedCycle(state, bins) {
+    var N = clamp(Math.round(bins || 64), 8, 512);
+    var R = Math.max(0.05, Number(state && state.r != null ? state.r : 1.0));
+    var xs = new Float32Array(N);
+    var ys = new Float32Array(N);
+    var hasFormulas = !!(state && state.formulas && state.formulas.x && state.formulas.y);
+    var pts = hasFormulas ? sample(state, N).points : null;
+    for (var i = 0; i < N; i++) {
+      if (pts && pts[i] && pts[i].valid) {
+        xs[i] = Math.fround(clamp(pts[i].x / R, -1, 1));
+        ys[i] = Math.fround(clamp(pts[i].y / R, -1, 1));
+      } else {
+        var ang = TAU * (i / N) + ((state && state.phaseRad) || 0);
+        xs[i] = Math.fround(Math.cos(ang));
+        ys[i] = Math.fround(Math.sin(ang));
+      }
+    }
+    return { x: xs, y: ys, R: Math.fround(R), bins: N };
+  }
+
+  // 4. Cross-Repo Triad Wire Packet Builder (SUITE-CAUSALITY §5 Checklist)
+  function buildTriadPacket(state, opts) {
+    state = state || {};
+    opts = opts || {};
+    var widthBits = clamp(Math.round(opts.widthBits || 64), 8, 256);
+    widthBits = Math.max(8, Math.floor(widthBits / 8) * 8);
+    var M = widthBits / 4;
+    var domain = (opts.domain === 'spectrum') ? 'spectrum' : 'waveform';
+    var laneMode = opts.laneMode || 'collapse'; // 'collapse' | 'cavity' | 'quadrature' | 'rack'
+    var playT = typeof opts.playT === 'number' && isFinite(opts.playT) ? opts.playT : (state.playT || 0);
+
+    var lambda = clamp(Number(opts.lambda != null ? opts.lambda : (state.collapseLambda || 0)), 0, 1);
+    var kappa = clamp(Number(opts.kappa != null ? opts.kappa : (state.attractKappa || 0)), 0, 1);
+    var geometry = classifyTriadGeometry(lambda, opts);
+
+    var monad = crossDimensionalMonad(state, { M: M, playT: playT });
+    var cyc = sampleNormalizedCycle(state, Math.max(64, M * 2));
+    var env = triadGeometryEnvelope(cyc.y, {
+      lambda: lambda,
+      latticePull: opts.latticePull != null ? opts.latticePull : kappa,
+      geometry: geometry,
+      windowType: opts.windowType || 'hann',
+      nibbles: M,
+      skeletonHex: opts.hex || null
+    });
+
+    // Authoritative primary register & its Z_4 quadrature ladder (sin = R_W, cos = rol(R_W, W/4))
+    var primaryHex = opts.hex
+      ? parseHexNibbles(opts.hex).hex
+      : ((lambda >= 0.5 && env.outHex) ? env.outHex : quantizeSamplesToHex(cyc.y, M, 1.0).hex);
+    if (primaryHex.length !== M) {
+      primaryHex = primaryHex.length > M ? primaryHex.slice(0, M) : primaryHex.padEnd(M, '8');
+    }
+    var ladder = bitwaveSeedLadder(primaryHex);
+    var sinHex = ladder.rungs[0].hex;
+    var cosHex = ladder.rungs[1].hex;
+
+    // Parallel Tracks (lanes[]) for ItWave Slice B DAW Tracklist
+    var lanes = [];
+    if (laneMode === 'rack' && Array.isArray(opts.rackLanes) && opts.rackLanes.length) {
+      for (var ri = 0; ri < opts.rackLanes.length; ri++) {
+        var rl = opts.rackLanes[ri] || {};
+        var ra = parseHexNibbles(rl.a || primaryHex).nibbles;
+        var rb = parseHexNibbles(rl.b || cosHex).nibbles;
+        var rOp = rl.op || 'xor';
+        var rz = rl.z ? parseHexNibbles(rl.z).nibbles : combineNibbleArrays(ra, rb, rOp);
+        lanes.push({
+          id: rl.id != null ? rl.id : (ri + 1),
+          label: rl.label || ('Chime ' + String.fromCharCode(65 + ri)),
+          a: nibblesToHexStr(ra),
+          b: nibblesToHexStr(rb),
+          op: rOp,
+          z: nibblesToHexStr(rz),
+          showB: rl.showB !== false,
+          bSync: !!rl.bSync
+        });
+      }
+    } else if (laneMode === 'cavity') {
+      var split = cavityShellSplit(cyc.y, { R: monad.R, rIn: monad.rIn, normalized: true, nibbles: M });
+      lanes.push({
+        id: 1,
+        label: 'Cavity ⊕ Shell',
+        a: split.hexCavity,
+        b: split.hexShell,
+        op: 'add',
+        z: split.hexTotal,
+        showB: true,
+        bSync: true
+      });
+    } else if (laneMode === 'quadrature') {
+      var sinN = parseHexNibbles(sinHex).nibbles;
+      var cosN = parseHexNibbles(cosHex).nibbles;
+      var antiN = parseHexNibbles(ladder.twins.antiP).nibbles;
+      lanes.push({
+        id: 1,
+        label: 'Quadrature sin / cos',
+        a: sinHex,
+        b: cosHex,
+        op: 'xor',
+        z: nibblesToHexStr(combineNibbleArrays(sinN, cosN, 'xor')),
+        showB: true,
+        bSync: true
+      });
+      lanes.push({
+        id: 2,
+        label: 'Antipodal Null P + (−P)',
+        a: sinHex,
+        b: ladder.twins.antiP,
+        op: 'add',
+        z: nibblesToHexStr(combineNibbleArrays(sinN, antiN, 'add')),
+        showB: true,
+        bSync: true
+      });
+    } else {
+      // Default 'collapse': Track A = dry continuous Chime, Track B = collapsed skeleton K, Bus Z = A − K residual
+      var dryHex = quantizeSamplesToHex(cyc.y, M, 1.0).hex;
+      var skelHex = opts.hex ? primaryHex : env.skeletonHex;
+      if (skelHex.length !== M) skelHex = skelHex.length > M ? skelHex.slice(0, M) : skelHex.padEnd(M, '8');
+      lanes.push({
+        id: 1,
+        label: 'Collapse A → K (Z = A−K)',
+        a: dryHex,
+        b: skelHex,
+        op: 'sub',
+        z: env.residualHex,
+        showB: true,
+        bSync: true
+      });
+      lanes.push({
+        id: 2,
+        label: 'Quadrature sin / cos',
+        a: sinHex,
+        b: cosHex,
+        op: 'xor',
+        z: nibblesToHexStr(combineNibbleArrays(parseHexNibbles(sinHex).nibbles, parseHexNibbles(cosHex).nibbles, 'xor')),
+        showB: true,
+        bSync: true
+      });
+    }
+
+    // State-Space Scale (Xi = 2^sigma * T), Unified Dyadic Exponents & Floor T-window
+    var sss = stateSpaceScale(state, opts);
+    var slotDur = opts.slotDur != null
+      ? clamp(Number(opts.slotDur), 0.01, 60)
+      : (state.floorZoomLog != null ? floorZoomSec(state.floorZoomLog) : 0.25);
+    var dyadic = dyadicScaleState(state, {
+      widthBits: widthBits,
+      slotDur: slotDur,
+      lfoClef: opts.lfo && opts.lfo.clef != null ? opts.lfo.clef : 0
+    });
+    var twinMode = state.twinMode || 'both';
+    var polarity = opts.polarity != null ? (Number(opts.polarity) < 0 ? -1 : 1) : (twinMode === 'antipodal' ? -1 : 1);
+    var pFamily = pFamilyPhaseState(state, playT, { widthBits: widthBits, includePlayT: false });
+
+    return {
+      schema: 'chime-triad/1',
+      type: 'bitwave-chime-out',
+      source: 'ramanujan-chime',
+      hex: primaryHex,
+      width: widthBits,
+      widthBits: widthBits,
+      nibbles: M,
+      domain: domain,
+      laneMode: laneMode,
+      lanes: lanes,
+      collapse: {
+        lambda: Math.fround(lambda),
+        kappa: Math.fround(kappa),
+        latticePull: Math.fround(env.latticePull),
+        geometry: geometry,
+        residualRms: env.rmsResidual,
+        residualDb: env.residualDb
+      },
+      cavity: {
+        r: monad.rIn,
+        R: monad.R,
+        eta: monad.eta,
+        sinPsi: monad.radial.sinPsi,
+        cosPsi: monad.radial.cosPsi,
+        throatHalfH: monad.radial.throatHalfH,
+        solidRingArea: monad.radial.solidRingArea
+      },
+      dyadic: {
+        sigma: dyadic.sigma,
+        zeta: dyadic.zeta,
+        xi: dyadic.xi,
+        xiLock: dyadic.xiLock,
+        clefM: dyadic.clefM,
+        harmonicMul: dyadic.harmonicMul,
+        lcsReduce: dyadic.lcsReduce,
+        lcsGcd: dyadic.lcsGcd,
+        lfoClef: dyadic.lfoClef,
+        effectiveCycles: dyadic.effectiveCycles,
+        recommendedWidthBits: dyadic.bitwave.recommendedWidthBits,
+        atomBits: dyadic.bitwave.atomBits,
+        atomHex: dyadic.bitwave.atomHex,
+        cosAtomHex: dyadic.bitwave.cosAtomHex,
+        repunitHex: dyadic.bitwave.repunitHex
+      },
+      floorSpeed: sss.xi,
+      sentinelSigma: sss.sigma,
+      lfo: {
+        mode: (opts.lfo && opts.lfo.mode) || (state.toggles && state.toggles.animate === false ? 'hold' : 'rotcw'),
+        rateHz: Math.fround(Number((opts.lfo && opts.lfo.rateHz != null) ? opts.lfo.rateHz : (state.f || 1.0))),
+        clef: dyadic.lfoClef
+      },
+      slotDur: Math.fround(slotDur),
+      orderN: Math.round(state.orderN || 19),
+      cosHex: cosHex,
+      sinHex: sinHex,
+      polarity: polarity,
+      twinMode: twinMode,
+      playT: Math.fround(playT),
+      pFamily: pFamily
+    };
+  }
+
+  // Compute Parseval column RMS = sqrt(0.5 * sum_p (cos_p^2 + sin_p^2)) (FOURIER-SPEC §1.2)
+  function parsevalColumnRms(cosArr, sinArr) {
+    var P = Math.min(cosArr.length, sinArr.length);
+    var acc = 0;
+    for (var p = 0; p < P; p++) {
+      var c = cosArr[p] || 0;
+      var s = sinArr[p] || 0;
+      acc += c * c + s * s;
+    }
+    return Math.fround(Math.sqrt(0.5 * acc));
+  }
+
+  // Build one stpg-vec/1 quadrature frame (cos[P], sin[P]) from state at playT
+  function buildStpgFrame(state, playT, P, domain, widthBits, label, opts) {
+    opts = opts || {};
+    var M = widthBits / 4;
+    var shifted = Object.assign({}, state, {
+      playT: playT,
+      phaseRad: (state.phaseRad || 0) + (opts.stepPhaseRad || 0)
+    });
+    var cyc = sampleNormalizedCycle(shifted, Math.max(P, M * 2));
+    var lambda = clamp(Number(opts.lambda != null ? opts.lambda : (state.collapseLambda || 0)), 0, 1);
+    var kappa = clamp(Number(opts.kappa != null ? opts.kappa : (state.attractKappa || 0)), 0, 1);
+    var geometry = classifyTriadGeometry(lambda, opts);
+
+    var envX = triadGeometryEnvelope(cyc.x, { lambda: lambda, latticePull: kappa, geometry: geometry, nibbles: M, skeletonHex: opts.cosHexOverride });
+    var envY = triadGeometryEnvelope(cyc.y, { lambda: lambda, latticePull: kappa, geometry: geometry, nibbles: M, skeletonHex: opts.sinHexOverride });
+
+    var sinHex = opts.sinHexOverride || quantizeSamplesToHex(envY.out, M, 1.0).hex;
+    var ladder = bitwaveSeedLadder(sinHex);
+    var cosHex = opts.cosHexOverride || ladder.rungs[1].hex;
+
+    var cosVec = new Array(P);
+    var sinVec = new Array(P);
+
+    if (domain === 'spectrum') {
+      // Frequency-domain partial projection via exact quadrature DFT of (x + i y) across P rows
+      var N = cyc.bins;
+      var invN = 1 / N;
+      for (var p = 0; p < P; p++) {
+        var kBin = p + 1;
+        var re = 0, im = 0;
+        for (var n = 0; n < N; n++) {
+          var ang = (TAU * kBin * n) * invN;
+          var ca = Math.cos(ang);
+          var sa = Math.sin(ang);
+          // Complex signal z[n] = envX.out[n] + i * envY.out[n]
+          re += envX.out[n] * ca + envY.out[n] * sa;
+          im += envY.out[n] * ca - envX.out[n] * sa;
+        }
+        cosVec[p] = Math.fround(re * invN);
+        sinVec[p] = Math.fround(im * invN);
+      }
+    } else {
+      // Waveform-domain: resample monotone-cubic / enveloped quadrature cycle to exact length P
+      var cosSrc = opts.cosHexOverride ? sampleCyclicMonotoneNibbles(parseHexNibbles(cosHex).nibbles, P) : envX.out;
+      var sinSrc = opts.sinHexOverride ? sampleCyclicMonotoneNibbles(parseHexNibbles(sinHex).nibbles, P) : envY.out;
+      for (var i = 0; i < P; i++) {
+        var idx = Math.floor((i / P) * cosSrc.length) % cosSrc.length;
+        cosVec[i] = Math.fround(cosSrc[idx] || 0);
+        sinVec[i] = Math.fround(sinSrc[idx] || 0);
+      }
+    }
+
+    return {
+      label: label,
+      t: Math.fround(playT),
+      hex: sinHex,
+      sinHex: sinHex,
+      cosHex: cosHex,
+      rms: parsevalColumnRms(cosVec, sinVec),
+      cos: cosVec,
+      sin: sinVec
+    };
+  }
+
+  // 5. Register-to-Spectrum stpg-vec/1 Frame Exporter (FOURIER-SPEC §6.3)
+  function exportStpgVec(state, opts) {
+    state = state || {};
+    opts = opts || {};
+    var prof = TRIAD_CHANNEL_PROFILES[opts.profile] || TRIAD_CHANNEL_PROFILES['musical-log'];
+    var freqAxis = (opts.freqAxis === 'linear' || opts.freqAxis === 'log') ? opts.freqAxis : prof.freqAxis;
+    var domain = (opts.domain === 'waveform') ? 'waveform' : 'spectrum';
+    var rows = clamp(Math.round(opts.rows || 64), 8, 512);
+    var frameCount = clamp(Math.round(opts.frameCount || 4), 1, 64);
+    var slotDur = clamp(Number(opts.slotDur != null ? opts.slotDur : prof.defaultSlotDur), 0.01, 60);
+    var widthBits = clamp(Math.round(opts.widthBits || 64), 8, 256);
+    widthBits = Math.max(8, Math.floor(widthBits / 8) * 8);
+
+    var grid = channelFreqGrid(rows, { profile: prof.id, freqAxis: freqAxis, fMin: opts.fMin, fMax: opts.fMax });
+    var colsPerSec = 1 / slotDur;
+    var gaborProduct = rows * colsPerSec;
+    var gaborCompliant = gaborProduct <= grid.bandwidthHz;
+
+    var lambda = clamp(Number(opts.lambda != null ? opts.lambda : (state.collapseLambda || 0)), 0, 1);
+    var kappa = clamp(Number(opts.kappa != null ? opts.kappa : (state.attractKappa || 0)), 0, 1);
+    var geometry = classifyTriadGeometry(lambda, opts);
+    var sss = stateSpaceScale(state, opts);
+    var dyadic = dyadicScaleState(state, { widthBits: widthBits, slotDur: slotDur });
+    var monad = crossDimensionalMonad(state, { M: widthBits / 4 });
+
+    var frames = new Array(frameCount);
+    var phaseAutomation = new Array(frameCount);
+    for (var fi = 0; fi < frameCount; fi++) {
+      var tFrac = frameCount > 1 ? (fi / frameCount) : (state.playT || 0);
+      var stepPh = fi * (TAU / frameCount);
+      var lbl = 'reg_' + String(fi).padStart(3, '0');
+      frames[fi] = buildStpgFrame(state, tFrac, rows, domain, widthBits, lbl, {
+        lambda: lambda,
+        kappa: kappa,
+        geometry: geometry,
+        stepPhaseRad: stepPh
+      });
+      phaseAutomation[fi] = pFamilyPhaseState(
+        Object.assign({}, state, { phaseRad: (state.phaseRad || 0) + stepPh }),
+        tFrac,
+        { widthBits: widthBits, includePlayT: false }
+      );
+    }
+
+    return {
+      schema: 'stpg-vec/1',
+      source: 'ramanujan-chime',
+      profile: grid.profile,
+      freqAxis: grid.freqAxis,
+      domain: domain,
+      slotDur: Math.fround(slotDur),
+      rows: rows,
+      widthBits: widthBits,
+      channel: {
+        fMin: grid.fMin,
+        fMax: grid.fMax,
+        bandwidthHz: grid.bandwidthHz,
+        colsPerSec: Math.fround(colsPerSec),
+        gaborProduct: Math.fround(gaborProduct),
+        gaborCompliant: gaborCompliant
+      },
+      collapse: {
+        lambda: Math.fround(lambda),
+        kappa: Math.fround(kappa),
+        orderN: Math.round(state.orderN || 19),
+        xi: sss.xi,
+        geometry: geometry
+      },
+      cavity: {
+        r: monad.rIn,
+        R: monad.R,
+        eta: monad.eta,
+        sinPsi: monad.radial.sinPsi,
+        cosPsi: monad.radial.cosPsi
+      },
+      dyadic: {
+        sigma: dyadic.sigma,
+        zeta: dyadic.zeta,
+        xi: dyadic.xi,
+        xiLock: dyadic.xiLock,
+        clefM: dyadic.clefM,
+        harmonicMul: dyadic.harmonicMul,
+        lcsReduce: dyadic.lcsReduce,
+        lcsGcd: dyadic.lcsGcd,
+        effectiveCycles: dyadic.effectiveCycles,
+        recommendedWidthBits: dyadic.bitwave.recommendedWidthBits,
+        atomHex: dyadic.bitwave.atomHex,
+        repunitHex: dyadic.bitwave.repunitHex
+      },
+      automation: {
+        pFamily: phaseAutomation
+      },
+      frames: frames
+    };
+  }
+
+  // 6. Universal Calibration Reference ("Fourier Tuning Fork") (FOURIER-SPEC §6.3)
+  //    Emits a canonical stpg-vec/1 calibration sequence: pilot rails, analytic Morlet Gabor-equality
+  //    pulse, BitWave 64b cos/sin quadrature pair (FEDA852101258ADE / 8ADEFEDA85210125), Dirac impulse,
+  //    45-deg chirp, and sparse hollow-sphere circle contour.
+  function fourierTuningFork(opts) {
+    opts = opts || {};
+    var prof = TRIAD_CHANNEL_PROFILES[opts.profile] || TRIAD_CHANNEL_PROFILES['mobile-air'];
+    var rows = clamp(Math.round(opts.rows || 64), 16, 512);
+    var slotDur = clamp(Number(opts.slotDur != null ? opts.slotDur : 0.25), 0.02, 10);
+    var freqAxis = (opts.freqAxis === 'linear' || opts.freqAxis === 'log') ? opts.freqAxis : prof.freqAxis;
+    var grid = channelFreqGrid(rows, { profile: prof.id, freqAxis: freqAxis, fMin: opts.fMin, fMax: opts.fMax });
+
+    var sinHex = bitwaveSineHex(64); // 8ADEFEDA85210125
+    var ladder = bitwaveSeedLadder(sinHex);
+    var cosHex = ladder.rungs[1].hex; // FEDA852101258ADE
+    var sinCurve = sampleCyclicMonotoneNibbles(parseHexNibbles(sinHex).nibbles, rows);
+    var cosCurve = sampleCyclicMonotoneNibbles(parseHexNibbles(cosHex).nibbles, rows);
+
+    function makeFrame(label, cosArr, sinArr, hex, cHex, sHex) {
+      var cOut = new Array(rows);
+      var sOut = new Array(rows);
+      for (var p = 0; p < rows; p++) {
+        cOut[p] = Math.fround(cosArr[p] || 0);
+        sOut[p] = Math.fround(sinArr[p] || 0);
+      }
+      return {
+        label: label,
+        hex: hex || sinHex,
+        cosHex: cHex || cosHex,
+        sinHex: sHex || sinHex,
+        rms: parsevalColumnRms(cOut, sOut),
+        cos: cOut,
+        sin: sOut
+      };
+    }
+
+    // Frame 0: Boundary pilot tones (fMin at p=0, fMax at p=rows-1)
+    var pilotC = new Float32Array(rows), pilotS = new Float32Array(rows);
+    pilotC[0] = 1; pilotC[rows - 1] = 1;
+
+    // Frame 1: Analytic Morlet Gabor-equality pulse (psi = exp(-t^2/2) * (cos w0 t + i sin w0 t))
+    var morC = new Float32Array(rows), morS = new Float32Array(rows);
+    for (var p1 = 0; p1 < rows; p1++) {
+      var u1 = (p1 / (rows - 1)) * 2 - 1; // [-1, +1]
+      var env1 = Math.exp(-0.5 * (u1 * 3.0) * (u1 * 3.0));
+      var w1 = TAU * 3.0 * u1;
+      morC[p1] = env1 * Math.cos(w1);
+      morS[p1] = env1 * Math.sin(w1);
+    }
+
+    // Frame 2: Canonical BitWave 64-bit cos/sin quadrature pair
+    var bwC = new Float32Array(rows), bwS = new Float32Array(rows);
+    for (var p2 = 0; p2 < rows; p2++) {
+      bwC[p2] = cosCurve[p2];
+      bwS[p2] = sinCurve[p2];
+    }
+
+    // Frame 3: Broadband Dirac vertical impulse (uniform energy across all rows, Schroeder-ready)
+    var dirC = new Float32Array(rows), dirS = new Float32Array(rows);
+    var dirAmp = 1 / Math.sqrt(rows);
+    var phases = schroederPhases(rows);
+    for (var p3 = 0; p3 < rows; p3++) {
+      dirC[p3] = dirAmp * Math.cos(phases[p3]);
+      dirS[p3] = dirAmp * Math.sin(phases[p3]);
+    }
+
+    // Frame 4: Sparse hollow-sphere contour (outer rails + inner cavity rails at eta = 0.5)
+    var sphC = new Float32Array(rows), sphS = new Float32Array(rows);
+    var mid = Math.floor(rows / 2);
+    var outerOff = Math.max(2, Math.floor(rows * 0.4));
+    var innerOff = Math.max(1, Math.floor(rows * 0.2));
+    sphC[clamp(mid - outerOff, 0, rows - 1)] = 1;
+    sphC[clamp(mid + outerOff, 0, rows - 1)] = 1;
+    sphS[clamp(mid - innerOff, 0, rows - 1)] = 0.70710678;
+    sphS[clamp(mid + innerOff, 0, rows - 1)] = 0.70710678;
+
+    return {
+      schema: 'stpg-vec/1',
+      kind: 'fourier-tuning-fork',
+      source: 'ramanujan-chime',
+      profile: grid.profile,
+      freqAxis: grid.freqAxis,
+      domain: 'spectrum',
+      slotDur: Math.fround(slotDur),
+      rows: rows,
+      channel: {
+        fMin: grid.fMin,
+        fMax: grid.fMax,
+        bandwidthHz: grid.bandwidthHz,
+        colsPerSec: Math.fround(1 / slotDur),
+        gaborProduct: Math.fround(rows / slotDur),
+        gaborCompliant: (rows / slotDur) <= grid.bandwidthHz
+      },
+      collapse: { lambda: 1.0, kappa: 0.0, orderN: 19, xi: 1.0, geometry: 'collapse' },
+      cavity: { r: 0.5, R: 1.0, eta: 0.5, sinPsi: 0.5, cosPsi: Math.fround(Math.sqrt(0.75)) },
+      frames: [
+        makeFrame('cal_pilots', pilotC, pilotS, 'F00000000000000F', 'F00000000000000F', '0000000000000000'),
+        makeFrame('cal_morlet', morC, morS, sinHex, cosHex, sinHex),
+        makeFrame('cal_bitwave_iq', bwC, bwS, sinHex, cosHex, sinHex),
+        makeFrame('cal_dirac_schroeder', dirC, dirS, 'FFFFFFFFFFFFFFFF', 'FFFFFFFFFFFFFFFF', '0000000000000000'),
+        makeFrame('cal_vessel_contour', sphC, sphS, sinHex, cosHex, sinHex)
+      ]
+    };
+  }
+
+  // =========================================================================
+  // 7. ItWave 2D Slice Spectrogram Pipeline, L2 Slot-0 Preamble & Morph μ
+  //    Unifies 3D Vessel -> Collapse λ -> BitWave Attract κ -> ItWave Morph μ
+  //    across the central z = 0 f(x) slice, Quadrature Scope & Oscilloscope.
+  // =========================================================================
+  var ITWAVE_L2_BYTES = 64;
+  var ITWAVE_PREAMBLE_ROWS = 32;
+  var ITWAVE_PREAMBLE_COLS = 16;
+  var ITWAVE_FLAG_TRIM = 1 << 0;
+  var ITWAVE_FLAG_BREATHING = 1 << 1;
+  var ITWAVE_FLAG_LINEAR_AXIS = 1 << 2;
+  var ITWAVE_FLAG_OUTLINE = 1 << 3;
+  var ITWAVE_FLAG_QUADRATURE = 1 << 4;
+  var ITWAVE_FLAG_PILOTS = 1 << 5;
+
+  var ITWAVE_CRC16_TABLE = (function () {
+    var t = new Uint16Array(256);
+    for (var n = 0; n < 256; n++) {
+      var c = n << 8;
+      for (var k = 0; k < 8; k++) c = (c & 0x8000) ? (((c << 1) ^ 0x1021) & 0xffff) : ((c << 1) & 0xffff);
+      t[n] = c;
+    }
+    return t;
+  })();
+
+  function crc16Ccitt(bytes, start, end) {
+    var s = start || 0;
+    var e = (end != null) ? end : bytes.length;
+    var c = 0xffff;
+    for (var i = s; i < e; i++) {
+      c = ((c << 8) & 0xffff) ^ ITWAVE_CRC16_TABLE[((c >> 8) ^ bytes[i]) & 0xff];
+    }
+    return c;
+  }
+
+  function itwavePreambleBandRow(r, P) {
+    var guard = Math.max(2, Math.round(P * 0.04));
+    var lo = guard;
+    var hi = Math.max(lo + ITWAVE_PREAMBLE_ROWS, P - guard);
+    var span = hi - lo;
+    var r0 = lo + Math.floor((r * span) / ITWAVE_PREAMBLE_ROWS);
+    var r1 = Math.max(r0 + 1, lo + Math.floor(((r + 1) * span) / ITWAVE_PREAMBLE_ROWS));
+    return clamp(Math.floor((r0 + r1) * 0.5), 1, Math.max(1, P - 2));
+  }
+
+  // Exact byte-compatible encoder for ItWave 64-byte L2 header (studio/payload.js)
+  function encodeItWaveL2Preamble(p) {
+    p = p || {};
+    var rows = Math.max(1, Math.round(p.rows != null ? p.rows : 128));
+    var cols = Math.max(1, Math.round(p.cols != null ? p.cols : 32));
+    var slotDurS = Math.max(0.001, Number(p.slotDurS != null ? p.slotDurS : 1.0));
+    var numSlots = Math.max(0, Math.round(p.numSlots != null ? p.numSlots : 16));
+    var gain = clamp(Number(p.gain != null ? p.gain : 0.08), 0, 6.5);
+    var knee = clamp(Number(p.knee != null ? p.knee : 0.7), 0, 1);
+    var brightness = clamp(Number(p.brightness != null ? p.brightness : 0.5), 0, 1);
+    var density = clamp(Number(p.density != null ? p.density : 0.5), 0, 1);
+    var seed = (Number(p.seed || 0) >>> 0);
+    var trim = (p.trim && p.trim.length && p.trim.length <= 24) ? p.trim : null;
+
+    var flags =
+      (trim ? ITWAVE_FLAG_TRIM : 0) |
+      (p.breathing ? ITWAVE_FLAG_BREATHING : 0) |
+      (p.linearAxis ? ITWAVE_FLAG_LINEAR_AXIS : 0) |
+      (p.outline ? ITWAVE_FLAG_OUTLINE : 0) |
+      (p.quadrature ? ITWAVE_FLAG_QUADRATURE : 0) |
+      (p.pilots ? ITWAVE_FLAG_PILOTS : 0);
+
+    var slotMs = clamp(Math.round(slotDurS * 1000), 1, 65535);
+    var gain10k = clamp(Math.round(gain * 10000), 0, 65535);
+    var bytes = [
+      0x53, 0x54, 1, flags,
+      rows & 0xff, (rows >> 8) & 0xff,
+      cols & 0xff, (cols >> 8) & 0xff,
+      slotMs & 0xff, (slotMs >> 8) & 0xff,
+      numSlots & 0xff, (numSlots >> 8) & 0xff,
+      gain10k & 0xff, (gain10k >> 8) & 0xff,
+      clamp(Math.round(knee * 255), 0, 255),
+      clamp(Math.round(brightness * 255), 0, 255),
+      clamp(Math.round(density * 255), 0, 255),
+      seed & 0xff, (seed >>> 8) & 0xff, (seed >>> 16) & 0xff, (seed >>> 24) & 0xff,
+      trim ? trim.length : 0
+    ];
+    if (trim) {
+      for (var ti = 0; ti < trim.length; ti++) {
+        bytes.push(clamp(Math.round(Number(trim[ti]) * 255), 0, 255));
+      }
+    }
+    var body = new Uint8Array(bytes);
+    var sum = crc16Ccitt(body, 0, body.length);
+    var out = new Uint8Array(ITWAVE_L2_BYTES);
+    out.set(body.subarray(0, ITWAVE_L2_BYTES - 2));
+    out[ITWAVE_L2_BYTES - 2] = sum & 0xff;
+    out[ITWAVE_L2_BYTES - 1] = (sum >> 8) & 0xff;
+    var prng = (sum | 1) >>> 0;
+    for (var pi = body.length; pi < ITWAVE_L2_BYTES - 2; pi++) {
+      prng = (Math.imul(prng, 1664525) + 1013904223) >>> 0;
+      out[pi] = (prng >>> 16) & 0xff;
+    }
+    return out;
+  }
+
+  function decodeItWaveL2Bytes(bytes) {
+    if (!bytes || bytes.length < ITWAVE_L2_BYTES) return { ok: false, reason: 'short' };
+    if (bytes[0] !== 0x53 || bytes[1] !== 0x54) return { ok: false, reason: 'magic' };
+    var flags = bytes[3];
+    var trimCount = Math.min(24, bytes[21]);
+    var trimBytes = (flags & ITWAVE_FLAG_TRIM) ? trimCount : 0;
+    var used = 22 + trimBytes;
+    var expected = bytes[ITWAVE_L2_BYTES - 2] | (bytes[ITWAVE_L2_BYTES - 1] << 8);
+    var actual = crc16Ccitt(bytes, 0, used);
+    if (actual !== expected) return { ok: false, reason: 'crc' };
+    var trim = [];
+    for (var i = 0; i < trimBytes; i++) trim.push(bytes[22 + i] / 255);
+    return {
+      ok: true,
+      fields: {
+        version: bytes[2],
+        rows: bytes[4] | (bytes[5] << 8),
+        cols: bytes[6] | (bytes[7] << 8),
+        slotDurS: (bytes[8] | (bytes[9] << 8)) / 1000,
+        numSlots: bytes[10] | (bytes[11] << 8),
+        gain: (bytes[12] | (bytes[13] << 8)) / 10000,
+        knee: bytes[14] / 255,
+        brightness: bytes[15] / 255,
+        density: bytes[16] / 255,
+        seed: (bytes[17] | (bytes[18] << 8) | (bytes[19] << 16) | (bytes[20] << 24)) >>> 0,
+        breathing: !!(flags & ITWAVE_FLAG_BREATHING),
+        linearAxis: !!(flags & ITWAVE_FLAG_LINEAR_AXIS),
+        outline: !!(flags & ITWAVE_FLAG_OUTLINE),
+        quadrature: !!(flags & ITWAVE_FLAG_QUADRATURE),
+        pilots: !!(flags & ITWAVE_FLAG_PILOTS),
+        trim: trim
+      }
+    };
+  }
+
+  // Decode a 1-second Slot-0 acoustic L2 preamble from mono PCM via matched Hann-DFT cells
+  function decodeItWaveL2Preamble(pcm, sr, opts) {
+    opts = opts || {};
+    if (!pcm || !pcm.length || !sr) return { ok: false, reason: 'empty' };
+    var durationS = Number(opts.durationS || 1.0);
+    var startSample = Math.max(0, Math.floor(opts.startSample || 0));
+    var totalSamps = Math.floor(durationS * sr);
+    if (startSample + totalSamps > pcm.length) return { ok: false, reason: 'short_audio' };
+
+    var candidates = opts.profile
+      ? [{ profile: opts.profile, rows: opts.rows, fMin: opts.fMin, fMax: opts.fMax, freqAxis: opts.freqAxis }]
+      : [
+          { profile: 'radio-narrow',     rows: 128 },
+          { profile: 'mobile-air',       rows: 256 },
+          { profile: 'physical-archive', rows: 256 },
+          { profile: 'musical-log',      rows: 512 }
+        ];
+
+    var cellSamps = Math.max(8, Math.floor(totalSamps / ITWAVE_PREAMBLE_COLS));
+    var innerStart = Math.floor(cellSamps * 0.15);
+    var innerLen = Math.max(8, Math.floor(cellSamps * 0.70));
+    var hannWin = new Float64Array(innerLen);
+    var hannSum = 0;
+    for (var wi = 0; wi < innerLen; wi++) {
+      var wv = 0.5 * (1 - Math.cos((TAU * wi) / Math.max(1, innerLen - 1)));
+      hannWin[wi] = wv;
+      hannSum += wv;
+    }
+    var normScale = hannSum > 0 ? (2 / hannSum) : (1 / innerLen);
+
+    for (var ci = 0; ci < candidates.length; ci++) {
+      var cand = candidates[ci];
+      var prof = TRIAD_CHANNEL_PROFILES[cand.profile] || TRIAD_CHANNEL_PROFILES['radio-narrow'];
+      var P = clamp(Math.round(cand.rows || prof.defaultRows), 40, 512);
+      var grid = channelFreqGrid(P, {
+        profile: prof.id,
+        freqAxis: cand.freqAxis || prof.freqAxis,
+        fMin: cand.fMin,
+        fMax: cand.fMax
+      });
+
+      var energies = new Float64Array(ITWAVE_PREAMBLE_ROWS * ITWAVE_PREAMBLE_COLS);
+      var maxE = 0;
+      for (var r = 0; r < ITWAVE_PREAMBLE_ROWS; r++) {
+        var bandRow = itwavePreambleBandRow(r, P);
+        var freqHz = grid.freqs[bandRow];
+        var omega = (TAU * freqHz) / sr;
+        var cosStep = Math.cos(omega);
+        var sinStep = Math.sin(omega);
+        for (var col = 0; col < ITWAVE_PREAMBLE_COLS; col++) {
+          var s0 = startSample + col * cellSamps + innerStart;
+          var re = 0, im = 0;
+          var cPh = 1, sPh = 0;
+          for (var k = 0; k < innerLen; k++) {
+            var x = pcm[s0 + k] * hannWin[k];
+            re += x * cPh;
+            im -= x * sPh;
+            var nc = cPh * cosStep - sPh * sinStep;
+            sPh = sPh * cosStep + cPh * sinStep;
+            cPh = nc;
+          }
+          var mag = Math.hypot(re, im) * normScale;
+          energies[r * ITWAVE_PREAMBLE_COLS + col] = mag;
+          if (mag > maxE) maxE = mag;
+        }
+      }
+      if (maxE <= 1e-6) continue;
+
+      // Try robust threshold levels around half peak (handles channel gain / soft-knee)
+      var threshList = [maxE * 0.42, maxE * 0.50, maxE * 0.34, maxE * 0.58];
+      for (var ti = 0; ti < threshList.length; ti++) {
+        var thr = threshList[ti];
+        var bytes = new Uint8Array(ITWAVE_L2_BYTES);
+        for (var bi = 0; bi < ITWAVE_L2_BYTES; bi++) {
+          var v = 0;
+          for (var bit = 0; bit < 8; bit++) {
+            var idx = bi * 8 + bit;
+            v = (v << 1) | (energies[idx] > thr ? 1 : 0);
+          }
+          bytes[bi] = v;
+        }
+        var dec = decodeItWaveL2Bytes(bytes);
+        if (dec.ok) {
+          return {
+            ok: true,
+            profile: prof.id,
+            freqAxis: dec.fields.linearAxis ? 'linear' : 'log',
+            fMin: grid.fMin,
+            fMax: grid.fMax,
+            preambleDurS: durationS,
+            fields: dec.fields
+          };
+        }
+      }
+    }
+    return { ok: false, reason: 'not_found' };
+  }
+
+  // Sparse Canny/Sobel Contour Conditioning (Preprint Proposition 2: +10 to +16 dB per-edge SNR)
+  // Extracts crisp gradient ridges with local non-maximum suppression so contours survive PCM -> STFT cleanly.
+  function cannyOutlinePlane(plane, P, C, opts) {
+    opts = opts || {};
+    var out = new Float32Array(P * C);
+    if (!plane || P < 3 || C < 3) return out;
+    var mag = new Float32Array(P * C);
+    var dir = new Uint8Array(P * C);
+    var maxG = 0;
+
+    for (var p = 1; p < P - 1; p++) {
+      var rM = (p - 1) * C, r0 = p * C, rP = (p + 1) * C;
+      for (var c = 1; c < C - 1; c++) {
+        var gx =
+          -plane[rM + c - 1] + plane[rM + c + 1]
+          - 2 * plane[r0 + c - 1] + 2 * plane[r0 + c + 1]
+          - plane[rP + c - 1] + plane[rP + c + 1];
+        var gy =
+          -plane[rM + c - 1] - 2 * plane[rM + c] - plane[rM + c + 1]
+          + plane[rP + c - 1] + 2 * plane[rP + c] + plane[rP + c + 1];
+        var g = Math.hypot(gx, gy);
+        var idx = r0 + c;
+        mag[idx] = g;
+        if (g > maxG) maxG = g;
+        // Quantize gradient direction into 4 compass axes (0, 45, 90, 135 deg)
+        var ang = Math.atan2(gy, gx);
+        if (ang < 0) ang += PI;
+        var sector = Math.round((ang / PI) * 4) % 4;
+        dir[idx] = sector;
+      }
+    }
+    if (maxG <= 1e-6) return out;
+    var invMax = 1 / maxG;
+    var lowThr = Number(opts.lowThreshold != null ? opts.lowThreshold : 0.12);
+    var boost = Number(opts.boost != null ? opts.boost : 1.35);
+
+    // Non-maximum suppression along quantized gradient normal + soft ridge preservation
+    for (var p2 = 1; p2 < P - 1; p2++) {
+      var off = p2 * C;
+      for (var c2 = 1; c2 < C - 1; c2++) {
+        var idx2 = off + c2;
+        var gNorm = mag[idx2] * invMax;
+        if (gNorm < lowThr) continue;
+        var s = dir[idx2];
+        var n1, n2;
+        if (s === 0)      { n1 = mag[idx2 - 1];     n2 = mag[idx2 + 1]; }
+        else if (s === 1) { n1 = mag[idx2 - C + 1]; n2 = mag[idx2 + C - 1]; }
+        else if (s === 2) { n1 = mag[idx2 - C];     n2 = mag[idx2 + C]; }
+        else              { n1 = mag[idx2 - C - 1]; n2 = mag[idx2 + C + 1]; }
+        var isRidge = (mag[idx2] >= n1 * 0.92) && (mag[idx2] >= n2 * 0.92);
+        var v = isRidge ? clamp(Math.pow(gNorm, 0.72) * boost, 0, 1) : (gNorm > 0.45 ? gNorm * 0.25 : 0);
+        if (v > 0.03) out[idx2] = Math.fround(v);
+      }
+    }
+    return out;
+  }
+
+  // Built-in deterministic 24-frame Plasma Orb + Golden Aura + Impact Cut sequence
+  // (faithfully ported from ItWave's buildPlasmaShowreelSequence in js/glyph_grid.js)
+  // Returns both scalar luminance `plane` [P*C] (bottom-up freq) and true RGB `colorRgba` [P*C*4].
+  function itwavePlasmaDemoPlane(slotIndex, opts) {
+    opts = opts || {};
+    var P = clamp(Math.round(opts.rows || 96), 16, 256);
+    var C = clamp(Math.round(opts.cols || 96), 16, 256);
+    var totalSlots = Math.max(8, Math.round(opts.totalSlots || 24));
+    var f = ((Math.floor(slotIndex || 0) % totalSlots) + totalSlots) % totalSlots;
+    var cutFrame = Math.floor(totalSlots * 0.67);
+    var isCutPhase = f >= cutFrame;
+    var u = isCutPhase
+      ? ((f - cutFrame) / Math.max(1, totalSlots - cutFrame))
+      : (f / Math.max(1, cutFrame));
+
+    var plane = new Float32Array(P * C);
+    var colorRgba = new Uint8ClampedArray(P * C * 4);
+    var scaleRef = 180 / P; // preserves exact spatial ring frequency from ItWave's 320x180 showreel
+
+    if (!isCutPhase) {
+      // Act 1: Expanding Cyan Plasma Sphere (bottom-left) + Flickering Golden Starburst Aura (top-right)
+      var scx = C * 0.16;
+      var scy = P * 0.88;
+      var sphereR = P * (0.48 + 0.56 * u);
+      var acx = C * (0.74 - 0.04 * u);
+      var acy = P * (0.28 + 0.04 * Math.sin(f * 1.1));
+      var auraBaseR = P * (0.14 + 0.03 * Math.sin(f * 2.3));
+
+      for (var p = 0; p < P; p++) {
+        // p = 0 is bottom (low freq), p = P-1 is top (high freq); map to top-down y for exact visual match
+        var y = (P - 1 - p);
+        var ny = y / Math.max(1, P - 1);
+        var skyShade = 0.06 + 0.10 * ny;
+        var rowOff = p * C;
+
+        for (var c = 0; c < C; c++) {
+          var r = 6, g = Math.round(skyShade * 64), b = Math.round(skyShade * 175);
+          var lum = 0;
+
+          // Expanding Cyan Plasma Orb with concentric shockwave rings
+          var ds = Math.hypot((c - scx) * (P / C), y - scy);
+          var dsRef = ds * scaleRef;
+          var radRef = sphereR * scaleRef;
+          if (dsRef < radRef + 14) {
+            var rim = Math.exp(-Math.pow((dsRef - radRef) / 5.5, 2));
+            var inner = dsRef < radRef ? (0.48 + 0.36 * (dsRef / Math.max(1, radRef))) : 0;
+            var ring = dsRef < radRef ? (0.20 * Math.pow(0.5 + 0.5 * Math.sin(dsRef * 0.19 - f * 0.7), 3)) : 0;
+            var glow = Math.min(1.0, inner + rim * 0.95 + ring);
+            r = Math.min(255, Math.round(r + glow * 115));
+            g = Math.min(255, Math.round(g + glow * 240));
+            b = Math.min(255, Math.round(b + glow * 255));
+            lum = Math.max(lum, glow);
+          }
+
+          // Spiky Flickering Golden Plasma Aura (upper-right -> high frequencies!)
+          var ax = (c - acx) * (P / C);
+          var ay = y - acy;
+          var da = Math.hypot(ax, ay);
+          if (da < auraBaseR * 2.2) {
+            var ang = Math.atan2(ay, ax);
+            var spikes = 1.0 + 0.32 * Math.sin(ang * 11 + f * 2.1) + 0.22 * Math.cos(ang * 17 - f * 3.4);
+            var rEdge = auraBaseR * spikes;
+            if (da < rEdge) {
+              var core = da < auraBaseR * 0.32 ? 0.22 : 1.0;
+              var edgeFade = Math.min(1.0, ((rEdge - da) * scaleRef) / 8.0);
+              var inten = edgeFade * core;
+              r = Math.min(255, Math.round(r * (1 - inten) + 255 * inten));
+              g = Math.min(255, Math.round(g * (1 - inten) + 225 * inten));
+              b = Math.min(255, Math.round(b * (1 - inten) + 35 * inten));
+              lum = Math.max(lum, inten * 0.96);
+            }
+          }
+
+          var idx = rowOff + c;
+          plane[idx] = lum > 0.02 ? Math.fround(clamp(lum, 0, 1)) : 0;
+          var o = idx * 4;
+          colorRgba[o] = r;
+          colorRgba[o + 1] = g;
+          colorRgba[o + 2] = b;
+          colorRgba[o + 3] = lum > 0.02 ? Math.round(Math.min(255, 85 + lum * 170)) : 72;
+        }
+      }
+    } else {
+      // Act 2 (Hard Scene Cut!): Crimson/Pink Horizon Shockwave + Bracing Silhouette on Rocky Horizon
+      var pulse = 0.5 + 0.5 * Math.sin((f - cutFrame) * 1.4);
+      for (var p2 = 0; p2 < P; p2++) {
+        var y2 = (P - 1 - p2);
+        var ny2 = y2 / Math.max(1, P - 1);
+        var rowOff2 = p2 * C;
+        for (var c2 = 0; c2 < C; c2++) {
+          var nx2 = c2 / Math.max(1, C - 1);
+          var hillY = 0.62 - 0.16 * Math.pow(Math.sin(nx2 * 5.2 + 0.4), 2) - 0.08 * Math.cos(nx2 * 13.0);
+          var r2 = 14, g2 = 16, b2 = 32;
+          var lum2 = 0;
+          if (ny2 > hillY) {
+            r2 = 55; g2 = 115; b2 = 75;
+            lum2 = 0.30;
+          } else {
+            var wave = Math.exp(-Math.pow((ny2 - (0.55 - 0.35 * u)) / 0.12, 2));
+            r2 = Math.min(255, Math.round(r2 + wave * 240));
+            g2 = Math.min(255, Math.round(g2 + wave * 95));
+            b2 = Math.min(255, Math.round(b2 + wave * 175));
+            lum2 = Math.max(lum2, wave * 0.92);
+          }
+
+          var fx = (nx2 - 0.32) / 0.11;
+          var fy = (ny2 - (0.54 - 0.04 * pulse)) / 0.24;
+          var figDist = Math.hypot(fx, fy);
+          if (figDist < 1.0) {
+            var rim2 = figDist > 0.72 ? 1.0 : 0.85;
+            r2 = Math.round(255 * rim2);
+            g2 = Math.round((130 + 60 * pulse) * rim2);
+            b2 = Math.round(175 * rim2);
+            lum2 = Math.max(lum2, 0.92 * rim2);
+          }
+
+          var idx2 = rowOff2 + c2;
+          plane[idx2] = lum2 > 0.02 ? Math.fround(clamp(lum2, 0, 1)) : 0;
+          var o2 = idx2 * 4;
+          colorRgba[o2] = r2;
+          colorRgba[o2 + 1] = g2;
+          colorRgba[o2 + 2] = b2;
+          colorRgba[o2 + 3] = lum2 > 0.02 ? Math.round(Math.min(255, 85 + lum2 * 170)) : 72;
+        }
+      }
+    }
+
+    return {
+      rows: P,
+      cols: C,
+      slotIndex: f,
+      totalSlots: totalSlots,
+      cutFrame: cutFrame,
+      isCutPhase: isCutPhase,
+      tag: isCutPhase ? 'Cut_Impact' : 'Plasma_Orb',
+      plane: plane,
+      colorRgba: colorRgba
+    };
+  }
+
+  // Built-in deterministic 16-frame Triangle -> Reuleaux 3-gon -> Square + Center Dot shape plane
+  // (mirrors ItWave's 2d_slice_display demo so the preset works immediately without external files)
+  function itwaveShapeDemoPlane(slotIndex, opts) {
+    opts = opts || {};
+    var P = clamp(Math.round(opts.rows || 96), 16, 256);
+    var C = clamp(Math.round(opts.cols || 96), 16, 256);
+    var totalSlots = Math.max(4, Math.round(opts.totalSlots || 16));
+    var sIdx = ((Math.floor(slotIndex || 0) % totalSlots) + totalSlots) % totalSlots;
+    var phase = sIdx / totalSlots; // 0..1 cyclic morph
+
+    // Continuous 3-stage loop: 0..1/3 Triangle -> Reuleaux 3-gon, 1/3..2/3 Reuleaux -> Square, 2/3..1 Square -> Triangle
+    function evalPolygonBorder(px, py, sides, bulge, rotRad) {
+      var r = Math.hypot(px, py);
+      var ang = Math.atan2(py, px) - rotRad;
+      var sec = TAU / sides;
+      var local = ((ang % sec) + sec) % sec - sec * 0.5;
+      var cosL = Math.cos(local);
+      var flatDist = cosL > 1e-4 ? (Math.cos(sec * 0.5) / cosL) : 10;
+      var radTarget = lerp(flatDist, 1.0, bulge) * 0.72;
+      return Math.abs(r - radTarget);
+    }
+
+    var strokeW = opts.strokeWidth != null ? opts.strokeWidth : 0.068;
+    var dotRad = 0.075;
+    var plane = new Float32Array(P * C);
+
+    var stage = phase * 3;
+    var s0 = stage < 1 ? stage : (stage < 2 ? stage - 1 : stage - 2);
+    // Smoothstep easing
+    var ease = s0 * s0 * (3 - 2 * s0);
+
+    for (var p = 0; p < P; p++) {
+      var py = (p / (P - 1)) * 2 - 1; // -1 (low freq) .. +1 (high freq)
+      var rowOff = p * C;
+      for (var c = 0; c < C; c++) {
+        var px = (c / (C - 1)) * 2 - 1;
+        var dShape;
+        if (stage < 1) {
+          // Sharp Triangle -> Curved Reuleaux 3-gon
+          var dTri = evalPolygonBorder(px, py, 3, 0.0, PI * 0.5);
+          var dReu = evalPolygonBorder(px, py, 3, 0.58, PI * 0.5);
+          dShape = lerp(dTri, dReu, ease);
+        } else if (stage < 2) {
+          // Curved Reuleaux 3-gon -> Square
+          var dReu2 = evalPolygonBorder(px, py, 3, 0.58, PI * 0.5);
+          var dSq2 = evalPolygonBorder(px, py, 4, 0.0, PI * 0.25);
+          dShape = lerp(dReu2, dSq2, ease);
+        } else {
+          // Square -> Sharp Triangle
+          var dSq3 = evalPolygonBorder(px, py, 4, 0.0, PI * 0.25);
+          var dTri3 = evalPolygonBorder(px, py, 3, 0.0, PI * 0.5);
+          dShape = lerp(dSq3, dTri3, ease);
+        }
+        var ringA = dShape < strokeW ? Math.exp(-Math.pow(dShape / (strokeW * 0.58), 2)) : 0;
+        var rDot = Math.hypot(px, py);
+        var dotA = rDot < dotRad * 1.45 ? Math.exp(-Math.pow(Math.max(0, rDot - dotRad * 0.55) / (dotRad * 0.45), 2)) : 0;
+        var val = Math.max(ringA, dotA);
+        plane[rowOff + c] = val > 0.02 ? Math.fround(clamp(val, 0, 1)) : 0;
+      }
+    }
+    return {
+      rows: P,
+      cols: C,
+      slotIndex: sIdx,
+      totalSlots: totalSlots,
+      plane: plane
+    };
+  }
+
+  // Synthesize real additive ISTFT PCM audio from a list of [P*C] planes (or the built-in shape demo)
+  // Optionally prepends a CRC16-verified 1.0s Slot-0 L2 acoustic preamble.
+  function renderItWaveDemoPcm(opts) {
+    opts = opts || {};
+    var prof = TRIAD_CHANNEL_PROFILES[opts.profile] || TRIAD_CHANNEL_PROFILES['physical-archive'];
+    var sr = Math.max(8000, Math.round(opts.sr || 28000));
+    var P = clamp(Math.round(opts.rows || 64), 16, 256);
+    var C = clamp(Math.round(opts.cols || 48), 8, 256);
+    var slotDur = clamp(Number(opts.slotDur != null ? opts.slotDur : 0.25), 0.05, 10);
+    var numSlots = clamp(Math.round(opts.numSlots || 24), 1, 32);
+    var freqAxis = (opts.freqAxis === 'linear' || opts.freqAxis === 'log') ? opts.freqAxis : prof.freqAxis;
+    var useOutline = opts.outline !== false;
+    var grid = channelFreqGrid(P, { profile: prof.id, freqAxis: freqAxis, fMin: opts.fMin, fMax: opts.fMax });
+    var phases = schroederPhases(P);
+    var includePreamble = !!opts.includePreamble;
+    var preambleDur = includePreamble ? Number(opts.preambleDurS || 1.0) : 0;
+
+    var slotSamps = Math.max(64, Math.round(slotDur * sr));
+    var preSamps = includePreamble ? Math.round(preambleDur * sr) : 0;
+    var totalSamps = preSamps + numSlots * slotSamps;
+    var pcm = new Float32Array(totalSamps);
+    var gain = Number(opts.gain != null ? opts.gain : 0.72);
+
+    var l2Bytes = null;
+    if (includePreamble) {
+      l2Bytes = encodeItWaveL2Preamble({
+        rows: P,
+        cols: C,
+        slotDurS: slotDur,
+        numSlots: numSlots,
+        gain: gain * 0.1,
+        linearAxis: freqAxis === 'linear',
+        outline: true,
+        quadrature: false,
+        pilots: true
+      });
+      var cellSamps = Math.floor(preSamps / ITWAVE_PREAMBLE_COLS);
+      var activeBands = [];
+      for (var br = 0; br < ITWAVE_PREAMBLE_ROWS; br++) {
+        activeBands.push({ row: itwavePreambleBandRow(br, P), r: br });
+      }
+      var preNorm = 1 / Math.sqrt(Math.max(1, ITWAVE_PREAMBLE_ROWS * 0.5));
+      for (var col = 0; col < ITWAVE_PREAMBLE_COLS; col++) {
+        var cStart = col * cellSamps;
+        var cEnd = (col === ITWAVE_PREAMBLE_COLS - 1) ? preSamps : (cStart + cellSamps);
+        var fadeLen = Math.min(Math.floor((cEnd - cStart) * 0.08), Math.round(0.004 * sr));
+        for (var bi = 0; bi < activeBands.length; bi++) {
+          var bitIdx = activeBands[bi].r * ITWAVE_PREAMBLE_COLS + col;
+          var byteVal = l2Bytes[bitIdx >> 3];
+          var isOn = ((byteVal >> (7 - (bitIdx & 7))) & 1) === 1;
+          if (!isOn) continue;
+          var fHz = grid.freqs[activeBands[bi].row];
+          var om = (TAU * fHz) / sr;
+          var ph0 = phases[activeBands[bi].row];
+          for (var n = cStart; n < cEnd; n++) {
+            var env = 1;
+            var rel = n - cStart;
+            var rem = cEnd - 1 - n;
+            if (fadeLen > 0 && rel < fadeLen) env = rel / fadeLen;
+            else if (fadeLen > 0 && rem < fadeLen) env = rem / fadeLen;
+            pcm[n] += Math.cos(om * n + ph0) * env * preNorm * 0.65;
+          }
+        }
+      }
+    }
+
+    var planes = opts.planes || null;
+    var demoKind = opts.demoKind === 'shapes' ? 'shapes' : 'plasma';
+    var colSamps = slotSamps / C;
+    var rowOmegas = new Float64Array(P);
+    for (var rp = 0; rp < P; rp++) rowOmegas[rp] = (TAU * grid.freqs[rp]) / sr;
+
+    for (var s = 0; s < numSlots; s++) {
+      var rawPl = (planes && planes[s])
+        ? planes[s]
+        : (demoKind === 'shapes'
+          ? itwaveShapeDemoPlane(s, { rows: P, cols: C, totalSlots: numSlots }).plane
+          : itwavePlasmaDemoPlane(s, { rows: P, cols: C, totalSlots: numSlots }).plane);
+      var pl = (useOutline && !planes) ? cannyOutlinePlane(rawPl, P, C) : rawPl;
+      var base = preSamps + s * slotSamps;
+      // Sparse row skip for fast synthesis
+      for (var p = 0; p < P; p++) {
+        var rOff = p * C;
+        var any = false;
+        for (var c0 = 0; c0 < C; c0++) { if (pl[rOff + c0] > 0.01) { any = true; break; } }
+        if (!any) continue;
+        var omP = rowOmegas[p];
+        var phP = phases[p];
+        for (var n2 = 0; n2 < slotSamps; n2++) {
+          var fc = (n2 / colSamps);
+          var ci0 = Math.min(C - 1, Math.floor(fc));
+          var ci1 = Math.min(C - 1, ci0 + 1);
+          var fracC = fc - ci0;
+          var amp = pl[rOff + ci0] * (1 - fracC) + pl[rOff + ci1] * fracC;
+          if (amp > 0.005) {
+            pcm[base + n2] += amp * Math.cos(omP * (base + n2) + phP);
+          }
+        }
+      }
+      // Per-slot Parseval RMS normalization
+      var sq = 0;
+      for (var n3 = 0; n3 < slotSamps; n3++) sq += pcm[base + n3] * pcm[base + n3];
+      var rms = Math.sqrt(sq / Math.max(1, slotSamps));
+      if (rms > 1e-6) {
+        var sc = (gain * 0.32) / rms;
+        for (var n4 = 0; n4 < slotSamps; n4++) {
+          pcm[base + n4] = Math.tanh(pcm[base + n4] * sc);
+        }
+      }
+    }
+
+    return {
+      pcm: pcm,
+      sr: sr,
+      rows: P,
+      cols: C,
+      slotDur: slotDur,
+      numSlots: numSlots,
+      preambleDurS: preambleDur,
+      profile: grid.profile,
+      freqAxis: grid.freqAxis,
+      fMin: grid.fMin,
+      fMax: grid.fMax,
+      l2Bytes: l2Bytes
+    };
+  }
+
+  // Helper: compute row energy & descending ranked indices on any [P * C] plane
+  function rankSpectrogramRows(plane, P, C, freqs) {
+    var rowEnergy = new Float32Array(P);
+    var rankedRows = new Int32Array(P);
+    var totalSq = 0;
+    var bestRow = 0, bestE = -1;
+    for (var p = 0; p < P; p++) {
+      var off = p * C;
+      var sq = 0;
+      for (var c = 0; c < C; c++) {
+        var v = plane[off + c];
+        sq += v * v;
+      }
+      var e = Math.sqrt(sq / Math.max(1, C));
+      rowEnergy[p] = Math.fround(e);
+      rankedRows[p] = p;
+      totalSq += sq;
+      if (e > bestE) { bestE = e; bestRow = p; }
+    }
+    // Insertion sort descending by rowEnergy (fast for P <= 256 and deterministic)
+    for (var i = 1; i < P; i++) {
+      var key = rankedRows[i];
+      var keyE = rowEnergy[key];
+      var j = i - 1;
+      while (j >= 0 && rowEnergy[rankedRows[j]] < keyE) {
+        rankedRows[j + 1] = rankedRows[j];
+        j--;
+      }
+      rankedRows[j + 1] = key;
+    }
+    return {
+      rowEnergy: rowEnergy,
+      rankedRows: rankedRows,
+      rms: Math.fround(Math.sqrt(totalSq / Math.max(1, P * C))),
+      peakRow: bestRow,
+      peakFreqHz: (freqs && freqs[bestRow] != null) ? Math.fround(freqs[bestRow]) : 0
+    };
+  }
+
+  // Build an ItWave 2D Spectrogram Frame directly from a mono PCM buffer (zero-decoder STFT)
+  // Supports both slot-locked video paging ('paged') and continuous rolling windows ('rolling').
+  function itwaveSpectrogramFrame(pcm, sr, opts) {
+    opts = opts || {};
+    var prof = TRIAD_CHANNEL_PROFILES[opts.profile] || TRIAD_CHANNEL_PROFILES['mobile-air'];
+    var freqAxis = (opts.freqAxis === 'linear' || opts.freqAxis === 'log') ? opts.freqAxis : prof.freqAxis;
+    var P = clamp(Math.round(opts.rows || 96), 16, 256);
+    var C = clamp(Math.round(opts.cols || 96), 8, 256);
+    var slotDur = clamp(Number(opts.slotDur != null ? opts.slotDur : 1.0), 0.04, 30);
+    var frameMode = (opts.frameMode === 'rolling') ? 'rolling' : 'paged';
+    var preambleOffsetS = Math.max(0, Number(opts.preambleOffsetS || 0));
+    var lowDb = Number(opts.lowDb != null ? opts.lowDb : -66);
+    var highDb = Number(opts.highDb != null ? opts.highDb : -4);
+    var dbRange = Math.max(6, highDb - lowDb);
+    var fftSize = clamp(Math.round(opts.fftSize || 1024), 256, 4096);
+    // Ensure power-of-two FFT size
+    var p2 = 256;
+    while (p2 * 2 <= fftSize) p2 <<= 1;
+    fftSize = p2;
+
+    var grid = channelFreqGrid(P, { profile: prof.id, freqAxis: freqAxis, fMin: opts.fMin, fMax: opts.fMax });
+    var durationS = (pcm && pcm.length && sr > 0) ? (pcm.length / sr) : 0;
+    var activeDur = Math.max(0, durationS - preambleOffsetS);
+    var slotCount = Math.max(1, Math.ceil(activeDur / slotDur));
+    var timeSec = Math.max(0, Number(opts.timeSec || 0));
+
+    var relT = Math.max(0, timeSec - preambleOffsetS);
+    var slotIndex = frameMode === 'paged' ? Math.floor(relT / slotDur) : 0;
+    if (slotIndex >= slotCount) slotIndex = slotCount - 1;
+    var tStart = frameMode === 'paged'
+      ? (preambleOffsetS + slotIndex * slotDur)
+      : (timeSec - slotDur);
+    var scanFrac = frameMode === 'paged'
+      ? clamp((timeSec - tStart) / slotDur, 0, 1)
+      : 1.0;
+
+    var nyq = Math.max(1, (sr || 44100) * 0.5);
+    var halfFft = fftSize >> 1;
+    var binMap = new Float32Array(P);
+    for (var p0 = 0; p0 < P; p0++) {
+      binMap[p0] = clamp((grid.freqs[p0] / nyq) * halfFft, 1, halfFft - 1.001);
+    }
+
+    function computeSlotPlane(winStartSec) {
+      var pl = new Float32Array(P * C);
+      if (!pcm || !pcm.length || !sr) return pl;
+      for (var c = 0; c < C; c++) {
+        var colT = winStartSec + ((c + 0.5) / C) * slotDur;
+        var centerIdx = Math.floor(colT * sr) - halfFft;
+        var mags = fftMag(pcm, centerIdx, fftSize);
+        for (var p = 0; p < P; p++) {
+          var bf = binMap[p];
+          var b0 = Math.floor(bf);
+          var fracB = bf - b0;
+          var mVal = mags[b0] * (1 - fracB) + mags[Math.min(halfFft - 1, b0 + 1)] * fracB;
+          var db = 20 * Math.log10(Math.max(mVal, 1e-9));
+          var norm = clamp((db - lowDb) / dbRange, 0, 1);
+          pl[p * C + c] = Math.fround(norm);
+        }
+      }
+      return pl;
+    }
+
+    var plane = computeSlotPlane(tStart);
+    var prevPlane = null;
+    var deltaPlane = null;
+    if (opts.includePrevSlot) {
+      var prevStart = frameMode === 'paged'
+        ? (preambleOffsetS + (slotIndex > 0 ? (slotIndex - 1) : (slotCount - 1)) * slotDur)
+        : (tStart - slotDur * 0.25);
+      prevPlane = computeSlotPlane(prevStart);
+      deltaPlane = new Float32Array(P * C);
+      for (var di = 0; di < P * C; di++) {
+        var d = plane[di] - prevPlane[di];
+        deltaPlane[di] = Math.abs(d) > 0.04 ? Math.fround(clamp(d * 1.65, -1, 1)) : 0;
+      }
+    }
+
+    var ranked = rankSpectrogramRows(plane, P, C, grid.freqs);
+    var scanCol = clamp(Math.floor(scanFrac * (C - 1)), 0, C - 1);
+    var activeColMag = new Float32Array(P);
+    for (var ap = 0; ap < P; ap++) activeColMag[ap] = plane[ap * C + scanCol];
+
+    return {
+      source: opts.source || 'audio-stft',
+      profile: grid.profile,
+      freqAxis: grid.freqAxis,
+      fMin: grid.fMin,
+      fMax: grid.fMax,
+      rows: P,
+      cols: C,
+      slotDur: Math.fround(slotDur),
+      frameMode: frameMode,
+      slotIndex: slotIndex,
+      slotCount: slotCount,
+      scanFrac: Math.fround(scanFrac),
+      plane: plane,
+      prevPlane: prevPlane,
+      deltaPlane: deltaPlane,
+      freqs: grid.freqs,
+      rowEnergy: ranked.rowEnergy,
+      rankedRows: ranked.rankedRows,
+      activeColMag: activeColMag,
+      rms: ranked.rms,
+      peakRow: ranked.peakRow,
+      peakFreqHz: ranked.peakFreqHz
+    };
+  }
+
+  // Build an ItWave Spectrogram Frame from the built-in Plasma-Orb (default, 24f) or Shapes (16f) Demo
+  // (so the saved preset works instantaneously with zero external file upload required!)
+  function itwaveDemoFrame(playT, opts) {
+    opts = opts || {};
+    var prof = TRIAD_CHANNEL_PROFILES[opts.profile] || TRIAD_CHANNEL_PROFILES['physical-archive'];
+    var freqAxis = (opts.freqAxis === 'linear' || opts.freqAxis === 'log') ? opts.freqAxis : prof.freqAxis;
+    var demoKind = opts.demoKind === 'shapes' ? 'shapes' : 'plasma';
+    var useOutline = opts.outline !== false;
+    var P = clamp(Math.round(opts.rows || 96), 16, 256);
+    var C = clamp(Math.round(opts.cols || 96), 16, 256);
+    var totalSlots = Math.max(4, Math.round(opts.totalSlots || (demoKind === 'plasma' ? 24 : 16)));
+    var slotDur = clamp(Number(opts.slotDur != null ? opts.slotDur : (demoKind === 'plasma' ? 0.25 : 0.45)), 0.05, 10);
+    var tNorm = frac(Number(playT || 0));
+    var rawSlot = tNorm * totalSlots;
+    var slotIndex = Math.floor(rawSlot) % totalSlots;
+    var scanFrac = rawSlot - Math.floor(rawSlot);
+
+    var grid = channelFreqGrid(P, { profile: prof.id, freqAxis: freqAxis, fMin: opts.fMin, fMax: opts.fMax });
+    var gen = demoKind === 'shapes' ? itwaveShapeDemoPlane : itwavePlasmaDemoPlane;
+    var cur = gen(slotIndex, { rows: P, cols: C, totalSlots: totalSlots });
+    var prev = gen((slotIndex - 1 + totalSlots) % totalSlots, { rows: P, cols: C, totalSlots: totalSlots });
+    var curPlane = useOutline ? cannyOutlinePlane(cur.plane, P, C) : cur.plane;
+    var prevPlane = useOutline ? cannyOutlinePlane(prev.plane, P, C) : prev.plane;
+    var deltaPlane = new Float32Array(P * C);
+    for (var i = 0; i < P * C; i++) {
+      var d = curPlane[i] - prevPlane[i];
+      deltaPlane[i] = Math.abs(d) > 0.04 ? Math.fround(clamp(d * 1.65, -1, 1)) : 0;
+    }
+
+    var ranked = rankSpectrogramRows(curPlane, P, C, grid.freqs);
+    var scanCol = clamp(Math.floor(scanFrac * (C - 1)), 0, C - 1);
+    var activeColMag = new Float32Array(P);
+    for (var ap = 0; ap < P; ap++) activeColMag[ap] = curPlane[ap * C + scanCol];
+
+    return {
+      source: demoKind === 'shapes' ? 'demo-shapes' : 'demo-plasma',
+      tag: cur.tag || (demoKind === 'shapes' ? 'Shape_Morph' : 'Plasma_Orb'),
+      profile: grid.profile,
+      freqAxis: grid.freqAxis,
+      fMin: grid.fMin,
+      fMax: grid.fMax,
+      rows: P,
+      cols: C,
+      slotDur: Math.fround(slotDur),
+      frameMode: 'paged',
+      slotIndex: slotIndex,
+      slotCount: totalSlots,
+      scanFrac: Math.fround(scanFrac),
+      plane: curPlane,
+      colorRgba: useOutline ? null : (cur.colorRgba || null),
+      prevPlane: prevPlane,
+      deltaPlane: deltaPlane,
+      freqs: grid.freqs,
+      rowEnergy: ranked.rowEnergy,
+      rankedRows: ranked.rankedRows,
+      activeColMag: activeColMag,
+      rms: ranked.rms,
+      peakRow: ranked.peakRow,
+      peakFreqHz: ranked.peakFreqHz
+    };
+  }
+
+  // Exact Quadrature Endomorphism Weights: cos²(π/2·μ) + sin²(π/2·μ) ≡ 1
+  // Ensures 1D collapsed waveform (+ Klein V4 traces) and 2D ItWave spectrogram
+  // transform endomorphically into one another instead of cluttering the z = 0 slice simultaneously.
+  function itwaveEndomorphismWeights(lambda, mu) {
+    var lam = clamp(Number(lambda || 0), 0, 1);
+    var m = clamp(Number(mu || 0), 0, 1);
+    var ang = (PI * 0.5) * m;
+    var cosMu = Math.cos(ang);
+    var sinMu = Math.sin(ang);
+    var invLam = 1 - lam;
+    // At λ=1 (collapsed on z=0): waveGain = cos(π/2·μ) (1 -> 0), sliceGain = sin(π/2·μ) (0 -> 1).
+    // At λ=0 (full 3D sphere): waveGain = 1.0 (3D helix stays visible), sliceGain = 0.20·sin(π/2·μ) (origin plane).
+    var waveGain = Math.sqrt(cosMu * cosMu + invLam * invLam * sinMu * sinMu);
+    var sliceGain = sinMu * (0.20 + 0.80 * lam);
+    return {
+      lambda: Math.fround(lam),
+      mu: Math.fround(m),
+      cosMu: Math.fround(cosMu),
+      sinMu: Math.fround(sinMu),
+      waveGain: Math.fround(waveGain),
+      sliceGain: Math.fround(sliceGain),
+      quadratureSum: Math.fround(cosMu * cosMu + sinMu * sinMu)
+    };
+  }
+
+  // Klein Four-Group V4 = {I, C, -I, -C} operating continuously on a 2D ItWave spectrogram plane I(c, p)
+  // driven by scalar Phase φ, twinMode ('off' | 'conjugate' | 'antipodal' | 'both'), and optional kleinMorph ∈ [0, 3].
+  function applyKleinV4ToPlane(plane, P, C, opts) {
+    opts = opts || {};
+    var hasMorph = (typeof opts.kleinMorph === 'number' && isFinite(opts.kleinMorph));
+    var kv = hasMorph ? kleinV4State(opts.kleinMorph, opts.twinMode || 'off') : null;
+    var mode = kv ? kv.mode : (opts.twinMode || 'off');
+    var phaseRad = Number(opts.phaseRad || 0);
+    var showConj = kv ? kv.showConj : (mode === 'conjugate' || mode === 'both');
+    var showAnti = kv ? kv.showAnti : (mode === 'antipodal' || mode === 'both');
+    var cGain = kv ? kv.conjWeight : (showConj ? 1 : 0);
+    var aGain = kv ? kv.antiWeight : (showAnti ? 1 : 0);
+    var cWeight = showConj ? cGain * (0.25 + 0.75 * Math.abs(Math.sin(phaseRad * 0.5 + PI * 0.25))) : 0;
+    var aWeight = showAnti ? aGain * (0.25 + 0.75 * Math.abs(Math.cos(phaseRad * 0.5))) : 0;
+    var len = P * C;
+    var conj = showConj ? new Float32Array(len) : null;
+    var anti = showAnti ? new Float32Array(len) : null;
+    var realTrace = showConj ? new Float32Array(len) : null;
+    var nullDiff = showAnti ? new Float32Array(len) : null;
+
+    if (showConj || showAnti) {
+      for (var p = 0; p < P; p++) {
+        var pFlip = P - 1 - p;
+        var rowOff = p * C;
+        var flipOff = pFlip * C;
+        for (var c = 0; c < C; c++) {
+          var v = plane[rowOff + c];
+          var idx = rowOff + c;
+          if (showConj) {
+            var vc = plane[flipOff + c];
+            conj[idx] = vc;
+            realTrace[idx] = Math.fround(0.5 * (v + vc));
+          }
+          if (showAnti) {
+            var va = plane[flipOff + (C - 1 - c)];
+            anti[idx] = va;
+            nullDiff[idx] = Math.fround(v - va);
+          }
+        }
+      }
+    }
+    return {
+      twinMode: mode,
+      phaseRad: Math.fround(phaseRad),
+      cWeight: Math.fround(cWeight),
+      aWeight: Math.fround(aWeight),
+      primary: plane,
+      conj: conj,
+      anti: anti,
+      realTrace: realTrace,
+      nullDiff: nullDiff
+    };
+  }
+
+  // Goal 2 — Exact Fourier Re-Composition Transition Function (ItWave Morph μ ∈ [0, 1])
+  //   Z(t; λ, κ, μ) = (1 − μ)·Z_collapse(t; λ, κ) + μ·Σ_{k=1}^{K(μ)} w_k(μ)·A_{p_k}(t)·e^{i(θ_{p_k}(t) + φ_{p_k} + φ)}
+  //   - K(μ) = P^μ progressively activates energy-ranked spectrogram rows from 1 partial -> full image.
+  //   - At λ = 1, μ = 1: re-composed quadrature waveform lies flat on z = 0 f(x) over the rendered spectrogram.
+  //   - Pulling λ: 1 -> 0 while μ > 0 lifts the active partials into 3D hollow-vessel space (Def. 2 Portal).
+  function itwaveMorphCurve(state, basePoints, specFrame, opts) {
+    state = state || {};
+    opts = opts || {};
+    var mu = clamp(Number(opts.mu != null ? opts.mu : (state.itwaveMorph || 0)), 0, 1);
+    var lambda = clamp(Number(opts.lambda != null ? opts.lambda : (state.collapseLambda || 0)), 0, 1);
+    var endo = itwaveEndomorphismWeights(lambda, mu);
+    if (mu <= 1e-4 || !specFrame || !specFrame.plane || !specFrame.rows || !specFrame.cols) {
+      return {
+        active: false,
+        mu: 0,
+        lambda: Math.fround(lambda),
+        endomorphism: endo,
+        activePartials: 0,
+        totalPartials: specFrame ? (specFrame.rows || 0) : 0,
+        rowMask: null,
+        points: basePoints || [],
+        parsevalRms: 0,
+        dominantHz: specFrame ? (specFrame.peakFreqHz || 0) : 0,
+        formulaSummary: 'Z = Z_collapse(λ, κ)'
+      };
+    }
+
+    var P = specFrame.rows;
+    var C = specFrame.cols;
+    var plane = specFrame.plane;
+    var ranked = specFrame.rankedRows || rankSpectrogramRows(plane, P, C, specFrame.freqs).rankedRows;
+    var R = Math.max(0.1, Number(state.r != null ? state.r : 1));
+    var bins = clamp(Math.round(opts.bins || (basePoints && basePoints.length ? basePoints.length : 256)), 32, 512);
+    var fMin = Math.max(1, specFrame.fMin || 16.35);
+    var fMax = Math.max(fMin + 1, specFrame.fMax || 8000);
+    var logSpan = Math.log(fMax / fMin);
+
+    // 3D Unwind Coupling (λ: 1 -> 0): let the live STFT scanhead, spectral peak frequency, and
+    // active-column spectrogram energy naturally drive 3D Morlet phase/frequency & Klein V4 twins
+    // completely independent of monitor mute/gain. At λ = 1 (unwind = 0), terms vanish identically.
+    var unwind = 1 - lambda;
+    var scanF = isFinite(specFrame.scanFrac) ? clamp(specFrame.scanFrac, 0, 1) : 0;
+    var peakNorm = (specFrame.peakFreqHz > 0)
+      ? clamp(Math.log(Math.max(fMin, specFrame.peakFreqHz) / fMin) / Math.max(1e-6, logSpan), 0, 1)
+      : 0;
+    var colRms = 0;
+    if (specFrame.activeColMag && specFrame.activeColMag.length) {
+      var acSq = 0;
+      for (var aci = 0; aci < specFrame.activeColMag.length; aci++) {
+        var acv = specFrame.activeColMag[aci];
+        acSq += acv * acv;
+      }
+      colRms = Math.sqrt(acSq / specFrame.activeColMag.length);
+    } else {
+      colRms = clamp(specFrame.rms || 0, 0, 1);
+    }
+    var unwindPhase = unwind * TAU * (scanF + 0.5 * peakNorm);
+    var phaseShift = Number(state.phaseRad || 0) + Number(opts.phaseOffsetRad || 0) + unwindPhase;
+    var freqMul = Math.max(0.25, Number(state.f != null ? state.f : 1)) * (1 + unwind * 0.45 * peakNorm);
+    var radialEnv = 1 - unwind * 0.24 + unwind * 0.38 * clamp(colRms * 2.2, 0, 1);
+
+    // Smooth log-spaced partial activation K_float = P^mu in [1, P]
+    var kFloat = Math.pow(P, mu);
+    var kFull = clamp(Math.floor(kFloat), 1, P);
+    var kFrac = kFull < P ? clamp(kFloat - kFull, 0, 1) : 0;
+    var activeCount = Math.min(P, kFull + (kFrac > 1e-4 ? 1 : 0));
+
+    var rowMask = new Float32Array(P);
+    var activeRows = [];
+    var activeWeights = [];
+    for (var rk = 0; rk < activeCount; rk++) {
+      var rowIdx = ranked[rk];
+      var w = (rk < kFull) ? 1.0 : kFrac;
+      rowMask[rowIdx] = Math.fround(w);
+      activeRows.push(rowIdx);
+      activeWeights.push(w);
+    }
+
+    var phases = schroederPhases(P);
+    var recompI = new Float32Array(bins);
+    var recompQ = new Float32Array(bins);
+    var sqSum = 0;
+
+    // Precompute readable visual cycle count per partial row (1..maxVisCycles) preserving row frequency order
+    var maxVisCycles = Math.min(28, Math.max(8, Math.round(12 * freqMul)));
+
+    for (var i = 0; i < bins; i++) {
+      var uT = bins > 1 ? (i / (bins - 1)) : 0;
+      var colF = uT * (C - 1);
+      var c0 = Math.floor(colF);
+      var c1 = Math.min(C - 1, c0 + 1);
+      var cf = colF - c0;
+      var sumI = 0, sumQ = 0;
+
+      for (var ak = 0; ak < activeRows.length; ak++) {
+        var row = activeRows[ak];
+        var wRow = activeWeights[ak];
+        var rOff = row * C;
+        var amp = (plane[rOff + c0] * (1 - cf) + plane[rOff + c1] * cf) * wRow;
+        if (amp <= 1e-4) continue;
+        var rowFrac = P > 1 ? (row / (P - 1)) : 0;
+        var cyc = (specFrame.freqAxis === 'linear')
+          ? (1 + rowFrac * (maxVisCycles - 1))
+          : (1 + (Math.log(Math.max(fMin, specFrame.freqs ? specFrame.freqs[row] : fMin) / fMin) / Math.max(1e-6, logSpan)) * (maxVisCycles - 1));
+        var theta = TAU * cyc * uT + phases[row] + phaseShift;
+        sumI += amp * Math.cos(theta);
+        sumQ += amp * Math.sin(theta);
+      }
+      recompI[i] = sumI;
+      recompQ[i] = sumQ;
+      sqSum += 0.5 * (sumI * sumI + sumQ * sumQ);
+    }
+
+    var parsevalRms = Math.sqrt(sqSum / Math.max(1, bins));
+    var normGain = parsevalRms > 1e-5 ? (0.62 / parsevalRms) : 0;
+
+    var baseLen = basePoints ? basePoints.length : 0;
+    var outPts = new Array(bins);
+    for (var bi = 0; bi < bins; bi++) {
+      var uB = bins > 1 ? (bi / (bins - 1)) : 0;
+      var xLine = (uB * 2 - 1) * R;
+      var bp = baseLen > 0 ? basePoints[Math.min(baseLen - 1, Math.round(uB * (baseLen - 1)))] : null;
+      var bx = (bp && bp.valid) ? bp.x : xLine;
+      var by = (bp && bp.valid) ? bp.y : 0;
+      var bz = (bp && bp.valid) ? bp.z : 0;
+      var bI = (bp && bp.i !== undefined) ? bp.i : bx;
+      var bQ = (bp && bp.q !== undefined) ? bp.q : by;
+
+      // Soft-clamped normalized analytic quadrature of the ItWave partial sum (scaled by STFT radialEnv on 3D unwind)
+      var rI = Math.tanh(recompI[bi] * normGain) * R * radialEnv;
+      var rQ = Math.tanh(recompQ[bi] * normGain) * R * radialEnv;
+
+      // At λ=1: flat on z=0 (x = line, y = rQ, z = 0). At λ=0: 3D analytic helix (x = rI, y = rQ, z = line)!
+      var targetX = lerp(rI, xLine, lambda);
+      var targetY = rQ;
+      var targetZ = (1 - lambda) * xLine;
+
+      outPts[bi] = {
+        x: Math.fround(lerp(bx, targetX, mu)),
+        y: Math.fround(lerp(by, targetY, mu)),
+        z: lambda >= 1 && mu >= 1 ? 0 : Math.fround(lerp(bz, targetZ, mu)),
+        i: Math.fround(lerp(bI, rI, mu)),
+        q: Math.fround(lerp(bQ, rQ, mu)),
+        valid: true
+      };
+    }
+
+    return {
+      active: true,
+      mu: Math.fround(mu),
+      lambda: Math.fround(lambda),
+      endomorphism: endo,
+      activePartials: activeCount,
+      totalPartials: P,
+      rowMask: rowMask,
+      points: outPts,
+      parsevalRms: Math.fround(parsevalRms),
+      dominantHz: Math.fround(specFrame.peakFreqHz || 0),
+      formulaSummary: 'Φ(μ=' + mu.toFixed(2) + ') = cos(πμ/2)·Z_col ⊕ sin(πμ/2)·Σ[1..' + activeCount + '/' + P + ']'
+    };
+  }
+
   var Harmony = {
     PRECISION: 'float32',
     engine: {
@@ -6318,6 +10178,8 @@
       shellMultipoleTransfer: shellMultipoleTransfer,
       createSphericalWireframeGraph: createSphericalWireframeGraph,
       conductiveMeshFrame: conductiveMeshFrame,
+      foldTrajectoryOnMesh: foldTrajectoryOnMesh,
+      coupleMeshToTank: coupleMeshToTank,
       solveThroatLockVR: solveThroatLockVR,
       throatCalculus: throatCalculus,
       bitwaveCompactSaw: bitwaveCompactSaw,
@@ -6325,26 +10187,69 @@
       windchimeStaffPotential: windchimeStaffPotential,
       windchimeHarmonicSeries: windchimeHarmonicSeries,
       windchimeStaffStreamline: windchimeStaffStreamline,
+      bitwaveWaveHex: bitwaveWaveHex,
       bitwaveSineHex: bitwaveSineHex,
+      bitwaveCosineHex: bitwaveCosineHex,
+      bitwaveWavePair: bitwaveWavePair,
+      bitwaveOctaveFamily: bitwaveOctaveFamily,
+      dyadicScaleState: dyadicScaleState,
+      bitwaveMatchState: bitwaveMatchState,
       bitwaveNaturalFoldHex: bitwaveNaturalFoldHex,
       bitwaveSeedLadder: bitwaveSeedLadder,
       bijectiveSeedState: bijectiveSeedState,
       selfSimilarDimensionState: selfSimilarDimensionState,
       mediumTimbreState: mediumTimbreState,
       archimedesSliceState: archimedesSliceState,
+      archimedesSliceSpec: archimedesSliceSpec,
       gestaltMonadScore: gestaltMonadScore,
+      dimensionalOrderN: dimensionalOrderN,
       cavityCollapseProfile: cavityCollapseProfile,
       fourBitLockInYaw: fourBitLockInYaw,
+      kleinMorphFromMode: kleinMorphFromMode,
+      kleinV4State: kleinV4State,
+      kleinCosineState: kleinCosineState,
       twinOf: twinOf,
       playhead: playhead, readout: readout,
       fourBitOrbit: fourBitOrbit,
       freqToNoteCents: freqToNoteCents,
+      hilbertQuadrature: hilbertQuadrature,
+      phase4dColor: phase4dColor,
+      rotatePhase4D: rotatePhase4D,
+      hollowSphereInertiaRatio: hollowSphereInertiaRatio,
+      createTrackballRoll: createTrackballRoll,
+      stepTrackballRoll: stepTrackballRoll,
       fftMag: fftMag,
       audioDynamics: audioDynamics,
       floorZoomSec: floorZoomSec,
       floorZoomLogFromSec: floorZoomLogFromSec,
       fmtZoomSec: fmtZoomSec,
       floorField: floorField,
+      TRIAD_CHANNEL_PROFILES: TRIAD_CHANNEL_PROFILES,
+      schroederPhases: schroederPhases,
+      channelFreqGrid: channelFreqGrid,
+      parsevalColumnRms: parsevalColumnRms,
+      crossDimensionalMonad: crossDimensionalMonad,
+      pFamilyPhaseState: pFamilyPhaseState,
+      effectiveCurveState: effectiveCurveState,
+      cavityShellSplit: cavityShellSplit,
+      classifyTriadGeometry: classifyTriadGeometry,
+      triadGeometryEnvelope: triadGeometryEnvelope,
+      buildTriadPacket: buildTriadPacket,
+      exportStpgVec: exportStpgVec,
+      fourierTuningFork: fourierTuningFork,
+      crc16Ccitt: crc16Ccitt,
+      encodeItWaveL2Preamble: encodeItWaveL2Preamble,
+      decodeItWaveL2Bytes: decodeItWaveL2Bytes,
+      decodeItWaveL2Preamble: decodeItWaveL2Preamble,
+      cannyOutlinePlane: cannyOutlinePlane,
+      itwavePlasmaDemoPlane: itwavePlasmaDemoPlane,
+      itwaveShapeDemoPlane: itwaveShapeDemoPlane,
+      renderItWaveDemoPcm: renderItWaveDemoPcm,
+      itwaveSpectrogramFrame: itwaveSpectrogramFrame,
+      itwaveDemoFrame: itwaveDemoFrame,
+      itwaveEndomorphismWeights: itwaveEndomorphismWeights,
+      applyKleinV4ToPlane: applyKleinV4ToPlane,
+      itwaveMorphCurve: itwaveMorphCurve,
       fmtNum: fmtNum, bitInspect: bitInspect,
       ramanujanSeries: ramanujanSeries,
       initSecp: initSecp, secpSeq: secpSeq,

@@ -321,6 +321,14 @@ branch of real atoms and the conjugate pole pair in Laplace. The antipodal `−P
 *display* convenience (it shares every zero-crossing, as the app's bit inspector notes), but the engine's
 analytical proofs are statements about $\bar\lambda^{k}$, not $-\lambda^{k}$.
 
+**Continuous Klein $V_4$ Dial & Two-Clef `Klein_State mod Cosine`.** Together $\{I, -I, C, -C\}$ form the Klein four-group $V_4$. In `js/engine.js`, `kleinV4State(kleinMorph)` promotes the four discrete `Twin` modes into a continuous LFO-routable dial $[0, 3]$ with Parseval quadrature weights ($\text{antiWeight}^2 + \text{conjWeight}^2 \equiv 1$ on $[1, 2]$), while `kleinCosineState(kleinCosMorph, N, stride)` drives a second independent LFO-routable Klein four-group over the $90^\circ$ quadrature clef $iP = (-y, x, z)$ at quarter-cycle offset $+\frac{1}{4}T$ — preserving $|iP| = |P|$ and exposing deterministic Order $N \bmod 4$ alignment (`4|N LOCK`, `2|N HALF`, or prime/odd `INTERLEAVE`).
+
+**Unitary 4D Phase Rotation & Poincaré Chiral Inversion ($S_d(\theta;\,\beta) = A_d(e^{i\theta}, e^{i\beta}) \in \mathbb{C}^2$).** Extending the analytic twin continuously into $\mathbb{C}^2$, `hilbertQuadrature` computes the exact boundary-detrended Discrete Hilbert Transform $\mathcal{H}\{s\}$ (suppressing periodic-FFT endpoint horns on linear axial ramps like $z = R\cdot u$ while remaining exact on periodic orbits), and `rotatePhase4D(points, betaDeg)` applies the unitary rotation
+$$
+s'(\beta) = s\cos\beta - \mathcal{H}\{s\}\sin\beta, \qquad w'(\beta) = s\sin\beta + \mathcal{H}\{s\}\cos\beta, \qquad s'^2 + w'^2 \equiv s^2 + \mathcal{H}\{s\}^2 .
+$$
+On an analytic Morlet helix where $\mathcal{H}\{y\} = -x$, sweeping $\beta \in [-180^\circ, +180^\circ]$ traces exact Poincaré-sphere polarization ($S_3 = \cos\beta$, $S_2 = \sin\beta$, $S_2^2 + S_3^2 \equiv 1$): right-handed circular helix at $\beta = 0^\circ$ (`+POLAR`, Cyan) $\to$ achiral $45^\circ$ planar wall $y' = \pm x$ with $+3\text{ dB}$ diagonal focus and orthogonal Klein blade at $\beta = \pm 90^\circ$ (`QUAD 90°`, Gold) $\to$ smooth singularity-free left-handed chiral inversion at $\beta = \pm 180^\circ$ (`−INVERT`, Magenta).
+
 ---
 
 ## 8. Worked instance: secp256k1

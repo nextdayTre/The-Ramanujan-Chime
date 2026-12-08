@@ -57,6 +57,7 @@
     if (sym === 'P̄') return '<i>P&#772;</i>';
     if (sym === 'Δₓ') return '&Delta;<sub><i>x</i></sub>';
     if (sym === 'Ξ') return '&Xi;';
+    if (sym === 'Φ') return '&Phi;';
     if (sym === '∫A') return '&int;<i>A</i>';
     return '<i>' + sym + '</i>';
   }
@@ -70,16 +71,34 @@
           '<span class="gm-frac"><span>d<i>R</i></span><span>d<i>r</i></span></span> = <b class="gm-tick">' + p.eta2 + '</b>';
       case 'conj':
         return '<span class="gm-frac"><span>1</span><span>2</span></span>(<i>P</i> + <i>P&#772;</i>) = <b class="gm-tick">' + p.re + '</b>' +
-          '<span class="gm-sep">&middot;</span><i>x</i><sup><i>n</i></sup> + <i>x&#772;</i><sup><i>n</i></sup>';
+          '<span class="gm-sep">&middot;</span><i>x</i><sup><i>n</i></sup> + <i>x&#772;</i><sup><i>n</i></sup>' +
+          (p.hasKleinCos ? ('<span class="gm-sep">&middot;</span><i>iP</i>&thinsp;<b class="gm-tick">' + p.alignmentTag + '</b>') : '');
       case 'null':
         return '<i>P</i> + (&minus;<i>P</i>) = <b class="gm-tick">0</b>' +
-          '<span class="gm-sep">&middot;</span><i>P</i> + (~<i>P</i> + 1) = 0';
+          '<span class="gm-sep">&middot;</span><i>P</i> + (~<i>P</i> + 1) = 0' +
+          (p.hasKleinCos ? ('<span class="gm-sep">&middot;</span><i>iP</i>&thinsp;<b class="gm-tick">' + p.alignmentTag + '</b>') : '');
       case 'selfSim':
         return '1 &minus; <i>&eta;</i><sup><b class="gm-tick">' + p.d + '</b></sup> = <i>&eta;</i>' +
           '<span class="gm-sep">&middot;</span><i>&alpha;</i> = <b class="gm-tick">' + p.sym + '</b>';
       case 'collapse':
-        return '<i>V</i><sub><b class="gm-tick">' + p.d + '</b></sub> &#8644; <i>R</i><sub>' + p.W + '</sub>' +
-          '<span class="gm-sep">&middot;</span><i>d</i> = 3 &minus; 2<i>&lambda;</i>';
+        if (p.hasItWave) {
+          var v4Html = p.twinTag ? ('<span class="gm-sep">&middot;</span><i>' + p.twinTag + '</i>') : '';
+          if (p.isPureItWave) {
+            return '<i>S</i><sub><b class="gm-tick">' + p.d + '</b></sub>(<i>c</i>=<b class="gm-tick">' + p.slot1 + '</b>) = ' +
+              '<i>A<sub>d</sub></i>(cos&thinsp;<b class="gm-tick">' + p.thetaDeg + '&deg;</b>,&thinsp;sin&thinsp;<b class="gm-tick">' + p.thetaDeg + '&deg;</b>)' +
+              '<span class="gm-sep">&middot;</span>&Sigma;<sub>1..' + p.K + '</sub><i>I<sub>p</sub></i>' + v4Html;
+          }
+          return '<i>S</i><sub><b class="gm-tick">' + p.d + '</b></sub>(<b class="gm-tick">' + p.thetaDeg + '&deg;</b>) = ' +
+            '<b class="gm-tick">' + p.gw + '</b><i>Z</i><sub>col</sub> &oplus; <b class="gm-tick">' + p.gs + '</b>&Sigma;<sub>1..<b class="gm-tick">' + p.K + '</b>/' + p.P + '</sub>' + v4Html;
+        }
+        if (p.hasBeta4D) {
+          return '<i>S</i><sub><b class="gm-tick">' + p.d + '</b></sub>(<b class="gm-tick">' + p.thetaDeg + '&deg;</b>;&thinsp;<b class="gm-tick">' + p.betaDeg + '</b>) = ' +
+            '<i>A<sub>d</sub></i>(<i>e</i><sup><i>i&theta;</i></sup>,&thinsp;<i>e</i><sup><i>i&beta;</i></sup>) &isin; &#8450;<sup>2</sup>' +
+            '<span class="gm-sep">&middot;</span><b class="gm-tick">' + p.betaPol + '</b>';
+        }
+        return '<i>S</i><sub><b class="gm-tick">' + p.d + '</b></sub>(<b class="gm-tick">' + p.thetaDeg + '&deg;</b>) = ' +
+          '<i>A<sub>d</sub></i>(cos&thinsp;<i>&theta;</i>,&thinsp;sin&thinsp;<i>&theta;</i>) &#8644; <i>R</i><sub>' + p.W + '</sub>' +
+          '<span class="gm-sep">&middot;</span><b class="gm-tick">' + p.nibHex + '</b>';
       case 'clef':
         if (p.hasT) {
           return '<i>V</i><sub><i>&sigma;</i></sub> = 8<sup><b class="gm-tick">' + p.sigma + '</b></sup>&thinsp;<i>V</i><sub>0</sub>(' + p.R + '<sup>3</sup> &minus; ' + p.r + '<sup>3</sup>)' +
@@ -97,11 +116,23 @@
                   ? ('fold <b class="gm-tick">' + p.peakAbs + '</b>')
                   : ('<i>Q</i> = <b class="gm-tick">' + p.Q + '</b>'))));
         }
+        if (p.mesh && Math.abs(Number(p.foldCoupling || 0)) > 1e-3) {
+          var chiSign = Number(p.foldCoupling) > 0 ? '+' : '&minus;';
+          return '<span class="gm-frac"><span>1</span><span>2</span></span><i>u</i><sup>T</sup><i>Lu</i> = <b class="gm-tick">' + p.dirE + '</b>' +
+            '<span class="gm-sep">&middot;</span><i>&chi;</i>=' + chiSign + Math.abs(Number(p.foldCoupling)).toFixed(2) +
+            '<span class="gm-sep">&middot;</span><i>&ell;</i>=<b class="gm-tick">' + p.dominantL + '</b>' +
+            '<span class="gm-sep">&middot;</span><b class="gm-tick">' + p.foldPct + '%</b>';
+        }
         return '<i>&delta;</i><sub>0</sub> &#8644; &infin;<span class="gm-sep">&middot;</span>' +
           (p.mesh
-            ? ('<span class="gm-frac"><span>1</span><span>2</span></span><i>u</i><sup>T</sup><i>Lu</i> = <b class="gm-tick">' + p.dirE + '</b>')
+            ? ('<span class="gm-frac"><span>1</span><span>2</span></span><i>u</i><sup>T</sup><i>Lu</i> = <b class="gm-tick">' + p.dirE + '</b>' +
+               (p.dominantMode ? ('<span class="gm-sep">&middot;</span><i>&ell;</i>=<b class="gm-tick">' + p.dominantL + '</b>') : ''))
             : ('&Delta;<sub><i>x</i></sub> pk <b class="gm-tick">' + p.peak + '</b>@' + p.idx));
       default:
+        if (p.hasSlice && p.hasArchSpec) {
+          return '<i>A</i>(<b class="gm-tick">' + p.z + '</b>)&thinsp;' + p.archOp + '&thinsp;<i>&alpha;</i>(<b class="gm-tick">' + p.archAlpha + '</b>)&middot;<i>I</i><sub>arch</sub>' +
+            '<span class="gm-sep">&middot;</span><b class="gm-tick">' + p.archDb + '</b>';
+        }
         if (p.hasSlice) {
           return '<i>A</i>(<b class="gm-tick">' + p.z + '</b>) = &pi;(<i>R</i><sup>2</sup> &minus; ' +
             (p.inCavitySpan ? '<i>r</i>' : '<i>z</i>') +
@@ -294,13 +325,21 @@
         var hex = foldPreview
           ? Engine.bitwaveNaturalFoldHex(64)
           : ((fd && fd.active && fd.activeHex) ? fd.activeHex : Engine.bitwaveSineHex(64));
-        bwFeed.broadcastOut(hex, {
-          source: 'seed-formula',
-          lambda: st.collapseLambda || 0,
-          kappa: st.attractKappa || 0,
-          r: st.r,
-          rIn: st.rIn
-        });
+        if (typeof bwFeed.broadcastState === 'function') {
+          bwFeed.broadcastState(st, {
+            hex: hex,
+            widthBits: Math.max(8, hex.length * 4),
+            meta: { source: 'seed-formula', foldPreview: !!foldPreview }
+          });
+        } else {
+          bwFeed.broadcastOut(hex, {
+            source: 'seed-formula',
+            lambda: st.collapseLambda || 0,
+            kappa: st.attractKappa || 0,
+            r: st.r,
+            rIn: st.rIn
+          });
+        }
         var orig = dom.btnSendBw.textContent;
         dom.btnSendBw.textContent = 'Sent ✓';
         setTimeout(function () { if (dom && dom.btnSendBw) dom.btnSendBw.textContent = orig; }, 1100);
@@ -323,7 +362,8 @@
       tap_eta2: 'η²',
       tap_nibble: '4b',
       tap_tuner: 'T',
-      tap_dv: 'V̇'
+      tap_dv: 'V̇',
+      tap_itwave: 'IW'
     };
     for (var li = 0; li < lfos.length; li++) shortMap[lfos[li].id] = lfos[li].short || lfos[li].id;
     var routes = [];
@@ -350,6 +390,8 @@
       foldPreview: foldPreview,
       conductiveInfo: state._lastConductiveInfo || null,
       tankInfo: state._lastTankInfo || null,
+      itwaveFrame: state._lastItWaveFrame || null,
+      itwaveMorphInfo: state._lastItWaveMorph || null,
       playheadPoint: phPoint,
       pinnedKey: pinnedKey
     });
@@ -385,9 +427,15 @@
     if (expanded && dom.drawer) {
       var stSp = monad.stateSpace;
       var sl = monad.slice;
+      var endoNow = monad.endomorphism || null;
+      var iwFrNow = state._lastItWaveFrame || null;
+      var iwMNow = state._lastItWaveMorph || null;
       var drawerSig = [
         monad.activeKeyId, monad.autoKeyId, monad.isAuto ? 1 : 0,
         proj.R.toFixed(2), proj.rIn.toFixed(2), proj.lambda.toFixed(2), proj.kappa.toFixed(2),
+        (state.itwaveMorph || 0).toFixed(2),
+        iwFrNow ? (iwFrNow.slotIndex + ':' + Math.round(iwFrNow.peakFreqHz || 0)) : '0',
+        iwMNow && iwMNow.active ? iwMNow.activePartials : 0,
         proj.bitwave.hex, proj.activeNibble.idx, state.twinMode, proj.activeRouteTags.join(','),
         proj.sigma, foldPreview ? 1 : 0,
         stSp ? (stSp.timeLabel + ':' + stSp.xiLabel + ':' + stSp.radiancePotential.toFixed(2)) : '',
@@ -442,7 +490,12 @@
         if (dom.discLine) {
           var med = monad.medium;
           var radTag = (stSp && stSp.sigma !== 0) ? (' · Φ=' + stSp.radiancePotential.toFixed(2)) : '';
-          if (med && med.tankActive) {
+          if (endoNow && (state.itwaveMorph || 0) > 0.005) {
+            var kDisp = (iwMNow && iwMNow.active) ? (iwMNow.activePartials + '/' + iwMNow.totalPartials) : '—';
+            var slDisp = iwFrNow ? ('Slot ' + ((iwFrNow.slotIndex || 0) + 1) + '/' + (iwFrNow.slotCount || 24)) : 'ItWave';
+            dom.discLine.textContent = 'Φ(μ): g_w=' + endoNow.waveGain.toFixed(2) + ' · g_s=' + endoNow.sliceGain.toFixed(2) +
+              ' (cos²+sin²=1) · K=' + kDisp + ' · ' + slDisp;
+          } else if (med && med.tankActive) {
             dom.discLine.textContent = 'γ=' + med.gamma.toFixed(3) + ' · Q=' + (Number.isFinite(med.Q) ? med.Q.toFixed(1) : '∞') +
               ' · N_obs=' + (Number.isFinite(med.observableCycles) ? med.observableCycles.toFixed(1) : '∞') +
               ' · c_in/c_out=' + med.refractiveIndex.toFixed(2) + radTag;
