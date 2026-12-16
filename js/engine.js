@@ -8707,11 +8707,22 @@
     var twinMode = state.twinMode || 'both';
     var polarity = opts.polarity != null ? (Number(opts.polarity) < 0 ? -1 : 1) : (twinMode === 'antipodal' ? -1 : 1);
     var pFamily = pFamilyPhaseState(state, playT, { widthBits: widthBits, includePlayT: false });
+    var orderN = Math.round(state.orderN || 19);
+    var kv = kleinV4State(state.kleinMorph, twinMode);
+    var kvCos = kleinCosineState(state.kleinCosMorph, orderN, state.n);
+    var betaDeg = (typeof state.phase4dDeg === 'number' && isFinite(state.phase4dDeg)) ? state.phase4dDeg : 0;
+    var betaRad = (betaDeg * PI) / 180;
+    var p4dCol = phase4dColor(betaDeg);
+    var foldChi = clamp(Number(state.foldCoupling || 0), -1, 1);
+    var foldModeBlend = clamp(Number(state.conductiveModeBlend || 0), 0, 1);
+    var fluidRollVal = clamp(Number(state.fluidRoll || 0), 0, 1);
+    var dimInfo = dimensionalOrderN(lambda);
 
     return {
       schema: 'chime-triad/1',
       type: 'bitwave-chime-out',
       source: 'ramanujan-chime',
+      preset: (typeof state.presetIndex === 'number' && isFinite(state.presetIndex)) ? Math.round(state.presetIndex) : null,
       hex: primaryHex,
       width: widthBits,
       widthBits: widthBits,
@@ -8761,13 +8772,50 @@
         clef: dyadic.lfoClef
       },
       slotDur: Math.fround(slotDur),
-      orderN: Math.round(state.orderN || 19),
+      orderN: orderN,
       cosHex: cosHex,
       sinHex: sinHex,
       polarity: polarity,
       twinMode: twinMode,
       playT: Math.fround(playT),
-      pFamily: pFamily
+      pFamily: pFamily,
+      klein: {
+        morph: kv.kleinMorph,
+        cosMorph: kvCos.kleinCosMorph,
+        label: kv.label,
+        cosLabel: kvCos.label,
+        alignmentTag: kvCos.alignmentTag,
+        mod4: kvCos.mod4
+      },
+      phase4d: {
+        betaDeg: Math.fround(betaDeg),
+        cosB: Math.fround(Math.cos(betaRad)),
+        sinB: Math.fround(Math.sin(betaRad)),
+        polarityLabel: p4dCol.label
+      },
+      fold: {
+        chi: Math.fround(foldChi),
+        modeBlend: Math.fround(foldModeBlend),
+        domModeL: clamp(Math.round(Number(opts.domModeL != null ? opts.domModeL : 0)), 0, 4),
+        regime: typeof opts.regime === 'string' ? opts.regime : null
+      },
+      fluidRoll: {
+        roll: Math.fround(fluidRollVal),
+        rollSpeed: Math.fround(Number(opts.rollSpeed || 0)),
+        inertiaRatio: hollowSphereInertiaRatio(monad.eta)
+      },
+      archDiff: {
+        morph: (typeof state.archDiffMorph === 'number' && isFinite(state.archDiffMorph))
+          ? Math.fround(clamp(state.archDiffMorph, -1, 1))
+          : null,
+        sliceZNorm: Math.fround(clamp(Number(state.archimedesZNorm || 0), -1, 1))
+      },
+      dim4d: {
+        active: !!opts.dim4dActive,
+        d: dimInfo.d,
+        targetOrderN: dimInfo.orderN,
+        tier: dimInfo.tier
+      }
     };
   }
 

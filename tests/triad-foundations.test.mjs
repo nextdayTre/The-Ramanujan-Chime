@@ -650,3 +650,45 @@ test('ItWave 2D Slice Goal 2: Progressive Fourier Re-Composition Morph μ & Reve
   }
   assert.ok(unwindDiff > 1.0, `λ=0 3D unwind must rotate/modulate from live STFT scanFrac (diff=${unwindDiff.toFixed(3)})`);
 });
+
+test('Stage 5J-5K Triad Wire: buildTriadPacket emits Klein V4/Cos, Phase 4D, Fold, Fluid Roll, ArchDiff & Dim 4^d', () => {
+  const pkt = Engine.buildTriadPacket({
+    r: 1.0,
+    rIn: 0.5,
+    amp: 1.0,
+    f: 1.0,
+    orderN: 16,
+    presetIndex: 17,
+    collapseLambda: 0.5,
+    attractKappa: 0.25,
+    kleinMorph: 1.5,
+    kleinCosMorph: 2.0,
+    phase4dDeg: 90,
+    foldCoupling: -0.5,
+    conductiveModeBlend: 0.25,
+    fluidRoll: 0.6,
+    archDiffMorph: -1.0,
+    archimedesZNorm: 0.25,
+    twinMode: 'both'
+  }, { widthBits: 64, domModeL: 3, regime: 'RINGING', dim4dActive: true });
+
+  assert.equal(pkt.schema, 'chime-triad/1');
+  assert.equal(pkt.preset, 17);
+  assert.equal(pkt.klein.morph, 1.5);
+  assert.equal(pkt.klein.cosMorph, 2.0);
+  assert.equal(pkt.klein.label, '−P⇄P̄');
+  assert.equal(pkt.klein.cosLabel, 'P̄');
+  assert.equal(pkt.klein.alignmentTag, '4|N LOCK');
+  assert.equal(pkt.phase4d.betaDeg, 90);
+  assert.equal(pkt.phase4d.polarityLabel, 'QUAD 90°');
+  assert.equal(pkt.fold.chi, -0.5);
+  assert.equal(pkt.fold.domModeL, 3);
+  assert.equal(pkt.fold.regime, 'RINGING');
+  assert.equal(pkt.fluidRoll.roll, Math.fround(0.6));
+  assert.ok(pkt.fluidRoll.inertiaRatio > 1.0 && pkt.fluidRoll.inertiaRatio < 1.7);
+  assert.equal(pkt.archDiff.morph, -1.0);
+  assert.equal(pkt.archDiff.sliceZNorm, 0.25);
+  assert.equal(pkt.dim4d.active, true);
+  assert.equal(pkt.dim4d.d, 2);
+  assert.equal(pkt.dim4d.targetOrderN, 16);
+});

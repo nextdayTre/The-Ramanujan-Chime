@@ -2750,7 +2750,18 @@
     if (bowRes && bowRes.extractedHex && (forceNow || bowRes.extractedHex !== lastBowHex)) {
       lastBowHex = bowRes.extractedHex;
       BitWaveFeed.ingest(lastBowHex, { transport: 'bow', name: 'Violin Bow 64b', preserveSelection: true });
-      if (typeof BitWaveFeed.broadcastOut === 'function') {
+      if (typeof BitWaveFeed.broadcastState === 'function') {
+        BitWaveFeed.broadcastState(state, {
+          hex: lastBowHex,
+          widthBits: lastBowHex.length * 4,
+          meta: {
+            preset: presetIndexNow(),
+            lambda: state.collapseLambda || 0,
+            kappa: state.attractKappa || 0,
+            contact: !!bowRes.cavityContact
+          }
+        });
+      } else if (typeof BitWaveFeed.broadcastOut === 'function') {
         BitWaveFeed.broadcastOut(lastBowHex, {
           preset: presetIndexNow(),
           lambda: state.collapseLambda || 0,
@@ -2783,7 +2794,19 @@
       var col = Engine.cavityCollapseProfile(state, { hex: curHex, lambda: state.collapseLambda || 0, kappa: state.attractKappa || 0, bins: 32 });
       if (col && col.expandedHex) {
         BitWaveFeed.ingest(col.expandedHex, { transport: 'expand', name: 'Expanded ' + col.nextOuterBits + 'b', preserveSelection: true });
-        if (typeof BitWaveFeed.broadcastOut === 'function') {
+        if (typeof BitWaveFeed.broadcastState === 'function') {
+          BitWaveFeed.broadcastState(state, {
+            hex: col.expandedHex,
+            widthBits: col.nextOuterBits,
+            meta: {
+              preset: presetIndexNow(),
+              lambda: state.collapseLambda || 0,
+              kappa: state.attractKappa || 0,
+              expandedFromBits: col.registerBits,
+              nextOuterBits: col.nextOuterBits
+            }
+          });
+        } else if (typeof BitWaveFeed.broadcastOut === 'function') {
           BitWaveFeed.broadcastOut(col.expandedHex, { expandedFromBits: col.registerBits, nextOuterBits: col.nextOuterBits });
         }
         if ($('floorBwInput')) $('floorBwInput').value = col.expandedHex;
